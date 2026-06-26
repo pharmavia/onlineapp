@@ -172,10 +172,16 @@ const App: React.FC = () => {
         syncRef.current = true;
         const cleanup = setupRealtimeListeners();
         const failsafe = setTimeout(() => setIsSyncing(false), 3000);
-        fetchInitialData(true).finally(() => {
-          clearTimeout(failsafe);
-          setIsSyncing(false);
-        });
+        fetchInitialData(true)
+          .catch(err => {
+            console.error("Initial data sync failed, will retry on next auth change:", err);
+            // Reset syncRef to allow retry on next dependency change
+            syncRef.current = false;
+          })
+          .finally(() => {
+            clearTimeout(failsafe);
+            setIsSyncing(false);
+          });
         return () => { cleanup && cleanup(); clearTimeout(failsafe); };
       }
     } else {

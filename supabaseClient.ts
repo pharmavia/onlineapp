@@ -10,16 +10,31 @@ const supabaseUrl = typeof rawUrl === 'string' && rawUrl.trim() !== '' ? rawUrl 
 const supabaseKey = typeof rawKey === 'string' && rawKey.trim() !== '' ? rawKey : null;
 
 let supabaseInstance: SupabaseClient | null = null;
+let supabaseNonPersistentInstance: SupabaseClient | null = null;
 
 export const getSupabase = (): SupabaseClient => {
   if (supabaseInstance) return supabaseInstance;
 
   if (!supabaseUrl || !supabaseKey) {
-    throw new Error('Supabase configuration missing. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your AI Studio project settings.');
+    throw new Error('Supabase configuration missing. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment.');
   }
 
   supabaseInstance = createClient(supabaseUrl, supabaseKey);
   return supabaseInstance;
+};
+
+// Get a Supabase client without persistent session (useful for signup/temporary operations)
+export const getSupabaseNonPersistent = (): SupabaseClient => {
+  if (supabaseNonPersistentInstance) return supabaseNonPersistentInstance;
+
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error('Supabase configuration missing. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment.');
+  }
+
+  supabaseNonPersistentInstance = createClient(supabaseUrl, supabaseKey, {
+    auth: { persistSession: false }
+  });
+  return supabaseNonPersistentInstance;
 };
 
 // For backward compatibility while we refactor usage

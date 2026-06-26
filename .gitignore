@@ -12,6 +12,14 @@ dist
 dist-ssr
 *.local
 
+# Environment variables - NEVER commit these files
+.env
+.env.local
+.env.production
+.env.preview
+.env.development
+.env.*.local
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

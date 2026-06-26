@@ -4,8 +4,7 @@ import { persist } from 'zustand/middleware';
 // Fix: removed missing 'parseISO' and 'parse' exports from date-fns
 import { format, addDays, getDay, isBefore } from 'date-fns';
 import { it } from 'date-fns/locale/it';
-import { supabase } from './supabaseClient';
-import { createClient } from '@supabase/supabase-js';
+import { supabase, getSupabaseNonPersistent } from './supabaseClient';
 import { 
   Medication, Dose, VitalRecord, Connection, 
   UserRole, DoseStatus, AppSettings, VitalType,
@@ -273,18 +272,27 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         set(state => ({
           notifications: state.notifications.map(n => n.id === id ? { ...n, read: true } : n)
         }));
-        await supabase.from('user_notifications').update({ read: true }).eq('id', id);
+        const { error } = await supabase.from('user_notifications').update({ read: true }).eq('id', id);
+        if (error) {
+          console.error("Mark notification read error:", error);
+        }
       },
       deleteNotification: async (id) => {
         set(state => ({
           notifications: state.notifications.filter(n => n.id !== id)
         }));
-        await supabase.from('user_notifications').delete().eq('id', id);
+        const { error } = await supabase.from('user_notifications').delete().eq('id', id);
+        if (error) {
+          console.error("Delete notification error:", error);
+        }
       },
       clearNotifications: async () => {
         const user = get().currentUser;
         if (user) {
-          await supabase.from('user_notifications').delete().eq('user_id', user.id);
+          const { error } = await supabase.from('user_notifications').delete().eq('user_id', user.id);
+          if (error) {
+            console.error("Clear notifications error:", error);
+          }
         }
         set({ notifications: [] });
       },
@@ -369,6 +377,28 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             supabase.from('offers').select('*').order('timestamp', { ascending: false }).limit(20),
             supabase.from('hub_requests').select('*')
           ]);
+
+          // Check for errors in any query
+          const queries = [
+            { name: 'medications', result: meds },
+            { name: 'connections', result: conns },
+            { name: 'caregiver_requests', result: reqs },
+            { name: 'profiles', result: profs },
+            { name: 'doses', result: ds },
+            { name: 'vitals', result: vits },
+            { name: 'pharmacies', result: phs },
+            { name: 'refill_requests', result: refs },
+            { name: 'licenses', result: lics },
+            { name: 'offers', result: offs },
+            { name: 'hub_requests', result: hubReqs }
+          ];
+
+          for (const query of queries) {
+            if (query.result.error) {
+              console.warn(`Fetch ${query.name} error:`, query.result.error);
+              // Non-fatal: log but continue, treat as empty result
+            }
+          }
 
           // Fetch first page of notifications separately
           await get().fetchNotifications(0);
@@ -563,10 +593,13 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           patient_code: code
         }).eq('id', user.id);
 
-        if (!error) {
-           set({ currentUser: { ...user, subscriptionStatus: 'active', patientCode: code } });
-           await get().fetchInitialData();
+        if (error) {
+          console.error("Subscribe Error:", error);
+          return;
         }
+        
+        set({ currentUser: { ...user, subscriptionStatus: 'active', patientCode: code } });
+        await get().fetchInitialData();
       },
 
       generatePatientCode: async () => {
@@ -575,7 +608,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
         let code = 'PV-';
         for (let i = 0; i < 6; i++) { code += charset.charAt(Math.floor(Math.random() * charset.length)); }
-        await supabase.from('profiles').update({ patient_code: code }).eq('id', user.id);
+        const { error } = await supabase.from('profiles').update({ patient_code: code }).eq('id', user.id);
+        if (error) {
+          console.error("Generate Patient Code Error:", error);
+          return;
+        }
         await get().fetchInitialData();
       },
 
@@ -592,7 +629,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           
           if (authError) return { success: false, error: "CREDENZIALI NON VALIDE" };
           
-          const { data: finalProfile } = await supabase.from('profiles').select('*').eq('id', authData.user.id).single();
+          const { data: finalProfile, error: profileError } = await supabase.from('profiles').select('*').eq('id', authData.user.id).single();
+          if (profileError) return { success: false, error: profileError.message || "ERRORE RECUPERO PROFILO" };
           if (!finalProfile) return { success: false, error: "ERRORE RECUPERO PROFILO" };
 
           // Name Repair Logic: If profile name is a placeholder, try to get it from Auth metadata
@@ -650,6 +688,15 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         set({ isInitialDataLoading: true });
         
         try {
+          // CRITICAL: For caregivers, validate pairing code EXISTS before creating any accounts
+          if (role === UserRole.CAREGIVER && pairingCode) {
+            const cleanCode = pairingCode.toUpperCase().trim();
+            const { data: patient, error: patientError } = await supabase.from('profiles').select('id').eq('patient_code', cleanCode).single();
+            if (patientError || !patient) {
+              return { success: false, error: "CODICE PAZIENTE NON VALIDO - VERIFICA IL CODICE E RIPROVA" };
+            }
+          }
+
           const { data, error } = await supabase.auth.signUp({ 
             email: cleanEmail, 
             password, 
@@ -657,17 +704,15 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           });
           
           if (error) {
-            set({ isInitialDataLoading: false });
             return { success: false, error: error.message };
           }
           
           if (!data.user) {
-            set({ isInitialDataLoading: false });
             return { success: false, error: "ERRORE CREAZIONE UTENTE" };
           }
 
-          // Create the profile
-          await supabase.from('profiles').upsert({
+          // Create the profile and check for errors
+          const { error: profileError } = await supabase.from('profiles').upsert({
             id: data.user.id,
             name,
             email: cleanEmail,
@@ -676,9 +721,13 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             show_intro: true,
             loyalty_card_number: loyaltyCardNumber
           }, { onConflict: 'id' });
+          
+          if (profileError) {
+            return { success: false, error: profileError.message || "ERRORE CREAZIONE PROFILO" };
+          }
 
+          // If no session, email confirmation is required
           if (!data.session) {
-            set({ isInitialDataLoading: false });
             return { 
               success: true, 
               message: "REGISTRAZIONE COMPLETATA! CONTROLLA LA TUA EMAIL PER ATTIVARE L'ACCOUNT PRIMA DI ACCEDERE.",
@@ -686,14 +735,14 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             };
           }
 
+          // Session exists: auto-login and handle caregiver pairing
           const loginRes = await get().login(cleanEmail, password);
           if (loginRes.success && role === UserRole.CAREGIVER && pairingCode) {
              await get().sendConnectionRequest(pairingCode, true);
           }
           return loginRes;
         } catch (err) {
-          console.error("Registration failed");
-          set({ isInitialDataLoading: false });
+          console.error("Registration failed:", err);
           return { success: false, error: "ERRORE DURANTE LA REGISTRAZIONE" };
         } finally {
           set({ isInitialDataLoading: false });
@@ -707,11 +756,12 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         set({ isInitialDataLoading: true });
         try {
           const cleanCode = code.toUpperCase().trim();
-          const { data: patient } = await supabase.from('profiles').select('id, name').eq('patient_code', cleanCode).single();
+          const { data: patient, error: patientError } = await supabase.from('profiles').select('id, name').eq('patient_code', cleanCode).single();
+          if (patientError) return { success: false, error: patientError.message || "Codice non trovato" };
           if (!patient) return { success: false, error: "Codice non trovato" };
           
           // Check if request already exists
-          const { data: existing } = await supabase
+          const { data: existing, error: existingError } = await supabase
             .from('caregiver_requests')
             .select('id')
             .eq('patient_id', patient.id)
@@ -719,6 +769,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             .eq('status', 'pending')
             .maybeSingle();
           
+          if (existingError) return { success: false, error: existingError.message || "ERRORE VERIFICA RICHIESTA" };
           if (existing) return { success: false, error: "RICHIESTA GIÀ INVIATA" };
 
           const { error } = await supabase.from('caregiver_requests').insert({
@@ -749,7 +800,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         
         set({ isInitialDataLoading: true });
         try {
-          await supabase.from('connections').insert({
+          const { error: connError } = await supabase.from('connections').insert({
             caregiver_id: req.caregiverId,
             patient_id: req.patientId,
             caregiver_name: req.caregiverName,
@@ -757,10 +808,14 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             relationship: 'Caregiver',
             permissions: req.permissions
           });
-          await supabase.from('caregiver_requests').delete().eq('id', reqId);
+          if (connError) throw connError;
+          
+          const { error: delError } = await supabase.from('caregiver_requests').delete().eq('id', reqId);
+          if (delError) throw delError;
+          
           await get().fetchInitialData();
         } catch (err) {
-          console.error("Request approval failed");
+          console.error("Request approval failed:", err);
         } finally {
           set({ isInitialDataLoading: false });
         }
@@ -770,10 +825,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (get().isInitialDataLoading) return;
         set({ isInitialDataLoading: true });
         try {
-          await supabase.from('caregiver_requests').delete().eq('id', reqId);
+          const { error } = await supabase.from('caregiver_requests').delete().eq('id', reqId);
+          if (error) throw error;
           await get().fetchInitialData();
         } catch (err) {
-          console.error("Request rejection failed");
+          console.error("Request rejection failed:", err);
         } finally {
           set({ isInitialDataLoading: false });
         }
@@ -782,14 +838,22 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       updateConnection: async (caregiverId, perms) => {
         const user = get().currentUser;
         if (!user) return;
-        await supabase.from('connections').update({ permissions: perms }).match({ caregiver_id: caregiverId, patient_id: user.id });
+        const { error } = await supabase.from('connections').update({ permissions: perms }).match({ caregiver_id: caregiverId, patient_id: user.id });
+        if (error) {
+          console.error("Update Connection Error:", error);
+          return;
+        }
         await get().fetchInitialData();
       },
 
       deleteConnection: async (caregiverId) => {
         const user = get().currentUser;
         if (!user) return;
-        await supabase.from('connections').delete().match({ caregiver_id: caregiverId, patient_id: user.id });
+        const { error } = await supabase.from('connections').delete().match({ caregiver_id: caregiverId, patient_id: user.id });
+        if (error) {
+          console.error("Delete Connection Error:", error);
+          return;
+        }
         await get().fetchInitialData();
       },
 
@@ -803,20 +867,23 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (!user) return { success: false, error: "Utente non loggato" };
         
         try {
-          // 1. Delete profile (this should trigger cascade deletes if DB is set up, 
-          // but we'll manually clean up some main things just in case)
+          // NOTE: Additional cleanup (medications, doses, connections, licenses, etc.) 
+          // should be handled by database CASCADE triggers on the profiles table.
+          // If those triggers are not configured, data will become orphaned.
+          
+          // 1. Delete profile (should trigger cascade deletes in DB if configured)
           const { error: profError } = await supabase.from('profiles').delete().eq('id', user.id);
           if (profError) throw profError;
 
-          // 2. Sign out
+          // 2. Sign out from auth session
           await supabase.auth.signOut();
           
-          // 3. Reset state
+          // 3. Clear local state
           get().logout();
           
           return { success: true };
         } catch (err: any) {
-          console.error("Account deletion failed");
+          console.error("Account deletion failed:", err);
           return { success: false, error: "Errore durante la cancellazione" };
         }
       },
@@ -848,11 +915,15 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       },
       
       addMedication: async (med) => {
-        await supabase.from('medications').insert({
+        const { error } = await supabase.from('medications').insert({
           patient_id: med.patientId, name: med.name, dosage: med.dosage, instructions: med.instructions, frequency: med.frequency,
           times: med.times, days: med.days, remaining_doses: med.remainingDoses, total_doses: med.totalDoses, added_by: med.addedBy,
           preferred_pharmacy_id: med.preferredPharmacyId, is_archived: false
         });
+        if (error) {
+          console.error("Add medication error:", error);
+          throw new Error(error.message || "Errore aggiunta farmaco");
+        }
         await get().fetchInitialData();
       },
       updateMedication: async (id, updates) => {
@@ -866,17 +937,28 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (updates.remainingDoses !== undefined) dbUpdates.remaining_doses = updates.remainingDoses;
         if (updates.totalDoses !== undefined) {
           dbUpdates.total_doses = updates.totalDoses;
-          // Sync remaining doses with total if total is updated
-          dbUpdates.remaining_doses = updates.totalDoses;
+          // DON'T auto-sync remaining_doses - only update it if explicitly provided
         }
         if (updates.preferredPharmacyId !== undefined) dbUpdates.preferred_pharmacy_id = updates.preferredPharmacyId;
         if (updates.isArchived !== undefined) dbUpdates.is_archived = updates.isArchived;
-        await supabase.from('medications').update(dbUpdates).eq('id', id);
+        const { error } = await supabase.from('medications').update(dbUpdates).eq('id', id);
+        if (error) {
+          console.error("Update medication error:", error);
+          throw new Error(error.message || "Errore aggiornamento farmaco");
+        }
         await get().fetchInitialData();
       },
       deleteMedication: async (id) => {
-        await supabase.from('doses').delete().eq('medication_id', id);
-        await supabase.from('medications').delete().eq('id', id);
+        const { error: doError } = await supabase.from('doses').delete().eq('medication_id', id);
+        if (doError) {
+          console.error("Delete doses error:", doError);
+          throw new Error(doError.message || "Errore eliminazione dosi");
+        }
+        const { error: medError } = await supabase.from('medications').delete().eq('id', id);
+        if (medError) {
+          console.error("Delete medication error:", medError);
+          throw new Error(medError.message || "Errore eliminazione farmaco");
+        }
         await get().fetchInitialData();
       },
       requestRefill: async (patientId, pharmacyId, medicationId) => {
@@ -922,17 +1004,29 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
       },
       updateRefillStatus: async (id, status) => {
-        await supabase.from('refill_requests').update({ status }).eq('id', id);
+        const { error } = await supabase.from('refill_requests').update({ status }).eq('id', id);
+        if (error) {
+          console.error("Update Refill Status Error:", error);
+          return;
+        }
         await get().fetchInitialData();
       },
       deleteRefillRequest: async (id) => {
-        await supabase.from('refill_requests').delete().eq('id', id);
+        const { error } = await supabase.from('refill_requests').delete().eq('id', id);
+        if (error) {
+          console.error("Delete Refill Request Error:", error);
+          return;
+        }
         await get().fetchInitialData();
       },
       addVital: async (vital) => {
-        await supabase.from('vitals').insert({ 
+        const { error } = await supabase.from('vitals').insert({ 
           patient_id: vital.patientId, type: vital.type, value: vital.value, unit: vital.unit, timestamp: Date.now() 
         });
+        if (error) {
+          console.error("Add Vital Error:", error);
+          return;
+        }
         await get().fetchInitialData();
       },
       updateDoseStatus: async (doseId, status, patientId) => {
@@ -1006,31 +1100,27 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           // IMPORTANT: signUp might trigger email confirmation requirement in Supabase.
           // To allow instant login, the admin should disable "Confirm Email" in Supabase Auth settings.
           if (!targetUserId && password) {
-            const url = (import.meta as any).env.VITE_SUPABASE_URL;
-            const key = (import.meta as any).env.VITE_SUPABASE_ANON_KEY;
-
-            if (!url || !key) {
-               return { success: false, error: "CONFIGURAZIONE SUPABASE MANCANTE" };
-            }
-
-            const tempSupabase = createClient(url, key, {
-              auth: { persistSession: false }
-            });
-            const { data: authData, error: authError } = await tempSupabase.auth.signUp({
-              email: cleanEmail,
-              password: password,
-              options: { data: { full_name: name || 'Nuovo Paziente' } }
-            });
-            
-            if (authError) {
-               if (authError.message.includes('already registered')) {
-                  // User exists in Auth but not in Profiles - try to get ID if possible
-                  // (Wait, we can't easily get ID without logging in or using service role)
+            try {
+              const tempSupabase = getSupabaseNonPersistent();
+              const { data: authData, error: authError } = await tempSupabase.auth.signUp({
+                email: cleanEmail,
+                password: password,
+                options: { data: { full_name: name || 'Nuovo Paziente' } }
+              });
+              
+              if (authError) {
+                 if (authError.message.includes('already registered')) {
+                    // User exists in Auth but not in Profiles - try to get ID if possible
+                    // (Wait, we can't easily get ID without logging in or using service role)
                } else {
                   throw authError;
                }
             }
             if (authData?.user) targetUserId = authData.user.id;
+            } catch (signupError) {
+              console.error("Signup error during license assignment:", signupError);
+              // Continue even if signup fails - profile might exist without auth user
+            }
           }
 
           // 5. Create License record
@@ -1094,7 +1184,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       },
        revokeLicense: async (licenseId) => {
         try {
-          const { data: license } = await supabase.from('licenses').select('*').eq('id', licenseId).single();
+          const { data: license, error: licenseError } = await supabase.from('licenses').select('*').eq('id', licenseId).single();
+          if (licenseError) return { success: false, error: licenseError.message || "ERRORE RECUPERO LICENZA" };
           if (!license) return { success: false, error: "LICENZA NON TROVATA" };
 
           // 1. Archive Refill Requests for this patient and pharmacy
@@ -1161,12 +1252,16 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       },
       approveHubAccess: async (requestId) => {
         try {
-          const { data: request } = await supabase
+          const { data: request, error: requestError } = await supabase
             .from('hub_requests')
             .select('*')
             .eq('id', requestId)
             .single();
           
+          if (requestError) {
+            console.error("Hub Request Fetch Error:", requestError);
+            return;
+          }
           if (!request) return;
 
           // 1. Create License
@@ -1178,13 +1273,16 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           if (licError) throw licError;
 
           // 2. Update Profile
-          const { data: profile } = await supabase
+          const { data: profile, error: profileError } = await supabase
             .from('profiles')
             .select('*')
             .eq('id', request.patient_id)
             .single();
           
-          if (profile) {
+          if (profileError) {
+            console.error("Profile Fetch Error:", profileError);
+            // Continue with license creation even if profile fetch fails
+          } else if (profile) {
             let newRole = 'HUB_PATIENT';
             if (profile.role === 'CAREGIVER') {
               newRole = 'CAREGIVER';
@@ -1284,25 +1382,41 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
       },
       addOffer: async (pharmacyId, title, desc, isPrivate, link, imageUrl) => {
-        await supabase.from('offers').insert({ 
+        const { error } = await supabase.from('offers').insert({ 
           pharmacy_id: pharmacyId, title, description: desc, is_private: isPrivate, external_link: link, image_url: imageUrl, timestamp: Date.now() 
         });
+        if (error) {
+          console.error("Add offer error:", error);
+          throw new Error(error.message || "Errore aggiunta offerta");
+        }
         await get().fetchInitialData();
       },
       updateOffer: async (id, updates) => {
-        await supabase.from('offers').update({ 
+        const { error } = await supabase.from('offers').update({ 
           title: updates.title, description: updates.description, is_private: updates.isPrivate, external_link: updates.externalLink, image_url: updates.imageUrl 
         }).eq('id', id);
+        if (error) {
+          console.error("Update offer error:", error);
+          throw new Error(error.message || "Errore aggiornamento offerta");
+        }
         await get().fetchInitialData();
       },
       deleteOffer: async (id) => {
-        await supabase.from('offers').delete().eq('id', id);
+        const { error } = await supabase.from('offers').delete().eq('id', id);
+        if (error) {
+          console.error("Delete offer error:", error);
+          throw new Error(error.message || "Errore eliminazione offerta");
+        }
         await get().fetchInitialData();
       },
       updateAvatar: async (url) => {
         const user = get().currentUser;
         if (!user) return;
-        await supabase.from('profiles').update({ avatar_url: url }).eq('id', user.id);
+        const { error } = await supabase.from('profiles').update({ avatar_url: url }).eq('id', user.id);
+        if (error) {
+          console.error("Update Avatar Error:", error);
+          return;
+        }
         await get().fetchInitialData();
       },
       setShowIntro: (show) => set({ showIntro: show }),
@@ -1310,7 +1424,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const user = get().currentUser;
         if (!user) return;
         set({ showIntro: show });
-        await supabase.from('profiles').update({ show_intro: show }).eq('id', user.id);
+        const { error } = await supabase.from('profiles').update({ show_intro: show }).eq('id', user.id);
+        if (error) {
+          console.error("Update Show Intro Error:", error);
+          return;
+        }
         await get().fetchInitialData();
       },
       sendSOS: async () => {
