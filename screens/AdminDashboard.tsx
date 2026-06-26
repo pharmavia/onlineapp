@@ -1,0 +1,530 @@
+
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { usePharmaviaStore } from '../store';
+import { 
+  Plus, ShoppingBag, LogOut, Edit2, X, Save, 
+  Loader2, Archive, Users, Search, Map as MapIcon, Database, Zap, 
+  ShieldCheck as ShieldIcon, UserCheck, Ban, Terminal,
+  LayoutDashboard, Check, Navigation,
+  RefreshCw, LayoutGrid, List, Power, RotateCcw, ShieldAlert,
+  BarChart3, PieChart as PieIcon, TrendingUp, Filter, Activity
+} from 'lucide-react';
+import { PharmacyProfile, UserRole, DoseStatus } from '../types';
+import { supabase } from '../supabaseClient';
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
+  PieChart, Pie, Cell, AreaChart, Area 
+} from 'recharts';
+
+const AdminDashboard: React.FC = () => {
+  const { 
+    pharmacies, logout, createPharmacy, updatePharmacy, 
+    registeredUsers, fetchInitialData, suspendUser, suspendPharmacy, restorePharmacy,
+    refillRequests, doses
+  } = usePharmaviaStore();
+  
+  const [activeTab, setActiveTab] = useState<'active' | 'archive' | 'users' | 'map' | 'diagnostics'>('active');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [showModal, setShowModal] = useState(false);
+  const [editingPh, setEditingPh] = useState<PharmacyProfile | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+  
+  // Analytics Selector
+  const [selectedPhId, setSelectedPhId] = useState<string>('global');
+  
+  const mapRef = useRef<any>(null);
+  const markersRef = useRef<any>([]);
+  const flyToTarget = useRef<[number, number] | null>(null);
+  
+  const [form, setForm] = useState({ 
+    name: '', addr: '', email: '', pass: '', lic: 50, lat: 44.4132, lng: 12.1971, phone: '', website: '', openingHours: '', isArchived: false, status: 'active' as 'active' | 'suspended'
+  });
+
+  const [rawCoords, setRawCoords] = useState('');
+  const [coordsInvalid, setCoordsInvalid] = useState(false);
+
+  useEffect(() => {
+    fetchInitialData();
+    const channel = supabase
+      .channel('master-sync-v7')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacies' }, () => fetchInitialData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => fetchInitialData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'offers' }, () => fetchInitialData())
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, []);
+
+  // Leaflet Map Initialization
+  useEffect(() => {
+    const L = (window as any).L;
+    if (!L || activeTab !== 'map') return;
+    
+    let resizeObserver: ResizeObserver | null = null;
+    const timer = setTimeout(() => {
+      const mapContainer = document.getElementById('master-map');
+      if (!mapContainer || (mapContainer as any)._leaflet_id) return;
+
+      if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
+      const initialCenter: [number, number] = flyToTarget.current || [44.4132, 12.1971];
+      mapRef.current = L.map('master-map', { center: initialCenter, zoom: flyToTarget.current ? 14 : 6, zoomControl: false });
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(mapRef.current);
+      
+      mapRef.current.whenReady(() => { setTimeout(() => mapRef.current.invalidateSize(), 100); });
+      resizeObserver = new ResizeObserver(() => { if (mapRef.current) mapRef.current.invalidateSize(); });
+      resizeObserver.observe(mapContainer);
+      refreshMarkers();
+    }, 400);
+
+    return () => {
+      clearTimeout(timer);
+      if (resizeObserver) resizeObserver.disconnect();
+      if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
+    };
+  }, [activeTab]);
+
+  const refreshMarkers = () => {
+    const L = (window as any).L;
+    if (!L || !mapRef.current) return;
+    markersRef.current.forEach((m: any) => m.remove());
+    markersRef.current = [];
+    pharmacies.filter(p => !p.isArchived).forEach(p => {
+      const isSuspended = p.status === 'suspended';
+      const icon = L.divIcon({
+        className: 'custom-marker',
+        html: `<div class="w-8 h-8 rounded-lg ${isSuspended ? 'bg-brand-warning' : 'bg-brand-primary'} border-2 border-white flex items-center justify-center text-white shadow-lg transition-colors"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></div>`,
+        iconSize: [32, 32], iconAnchor: [16, 16]
+      });
+      const marker = L.marker([Number(p.lat), Number(p.lng)], { icon }).addTo(mapRef.current).bindPopup(`<div class="p-2 font-display font-extrabold text-xs text-brand-dark">${p.name}</div>`);
+      markersRef.current.push(marker);
+    });
+  };
+
+  useEffect(() => { if (activeTab === 'map' && mapRef.current) refreshMarkers(); }, [pharmacies]);
+
+  const activeHubs = useMemo(() => pharmacies.filter(p => !p.isArchived), [pharmacies]);
+  const archivedHubs = useMemo(() => pharmacies.filter(p => p.isArchived), [pharmacies]);
+  
+  const stats = useMemo(() => {
+    const isGlobal = selectedPhId === 'global';
+    const targetPh = pharmacies.find(p => p.id === selectedPhId);
+    const targetUsers = isGlobal ? registeredUsers : registeredUsers.filter(u => u.pharmacyId === selectedPhId);
+    const targetRefills = isGlobal ? refillRequests : refillRequests.filter(r => r.pharmacyId === selectedPhId);
+    const targetDoses = isGlobal ? doses : doses.filter(d => targetUsers.some(u => u.id === d.patientId));
+
+    const taken = targetDoses.filter(d => d.status === DoseStatus.TAKEN).length;
+    const totalD = targetDoses.length;
+    const adherence = totalD > 0 ? Math.round((taken / totalD) * 100) : 100;
+
+    return {
+      totalUsers: targetUsers.length,
+      activeHubs: isGlobal ? activeHubs.length : (targetPh?.status === 'active' ? 1 : 0),
+      activeLicenses: Math.max(0, isGlobal ? pharmacies.reduce((acc, curr) => acc + (curr.usedLicenses || 0), 0) : (targetPh?.usedLicenses || 0)),
+      totalCapacity: isGlobal ? pharmacies.reduce((acc, curr) => acc + (curr.totalLicenses || 0), 0) : (targetPh?.totalLicenses || 0),
+      refillsTotal: targetRefills.length,
+      adherence: adherence
+    };
+  }, [registeredUsers, activeHubs, pharmacies, refillRequests, selectedPhId, doses]);
+
+  const roleChartData = useMemo(() => {
+    const users = selectedPhId === 'global' ? registeredUsers : registeredUsers.filter(u => u.pharmacyId === selectedPhId);
+    return [
+      // Fix: UserRole.PATIENT doesn't exist, filter by both patient variants
+      { name: 'Pazienti', value: users.filter(u => u.role === UserRole.BASE_PATIENT || u.role === UserRole.HUB_PATIENT).length },
+      { name: 'Caregivers', value: users.filter(u => u.role === UserRole.CAREGIVER).length },
+      { name: 'Staff Hub', value: users.filter(u => u.role === UserRole.PHARMACY_ADMIN).length },
+    ];
+  }, [registeredUsers, selectedPhId]);
+
+  const COLORS = ['#10B981', '#3B82F6', '#EF4444'];
+
+  const handleAction = async () => {
+    setError(''); setSuccess('');
+    if (coordsInvalid) { setError("COORDINATE GPS NON VALIDE"); return; }
+    setIsLoading(true);
+    try {
+      if (editingPh) {
+        if (form.isArchived !== editingPh.isArchived) {
+           if (form.isArchived) await updatePharmacy(editingPh.id, { isArchived: true });
+           else await restorePharmacy(editingPh.id);
+        }
+        await updatePharmacy(editingPh.id, { 
+          name: form.name.trim(), address: form.addr.trim(), totalLicenses: Number(form.lic),
+          lat: parseFloat(String(form.lat)), lng: parseFloat(String(form.lng)), 
+          phone: form.phone.trim(), website: form.website.trim(), openingHours: form.openingHours.trim(), status: form.status
+        });
+        setSuccess("HUB AGGIORNATO");
+      } else {
+        await createPharmacy(form.name, form.addr, form.email, form.pass, form.lic, parseFloat(String(form.lat)), parseFloat(String(form.lng)), form.phone, form.website, form.openingHours);
+        setSuccess("PROVISIONING OK");
+      }
+      setTimeout(() => { setShowModal(false); resetForm(); }, 1000);
+    } catch (e: any) { setError(e.message?.toUpperCase() || "ERRORE SALVATAGGIO"); }
+    finally { setIsLoading(false); }
+  };
+
+  const handleRawCoordsChange = (val: string) => {
+    setRawCoords(val);
+    // Try splitting by comma first, then by space/semicolon
+    let parts = val.split(',').map(p => p.trim()).filter(Boolean);
+    if (parts.length < 2) {
+      parts = val.split(/[;\s]+/).map(p => p.trim()).filter(Boolean);
+    }
+    
+    if (parts.length >= 2) {
+      const lt = parseFloat(parts[0]);
+      const lg = parseFloat(parts[1]);
+      if (!isNaN(lt) && !isNaN(lg)) { 
+        setForm(prev => ({ ...prev, lat: lt, lng: lg })); 
+        setCoordsInvalid(false); 
+      } else {
+        setCoordsInvalid(true);
+      }
+    } else {
+      setCoordsInvalid(true);
+    }
+  };
+
+  const resetForm = () => {
+    setForm({ name: '', addr: '', email: '', pass: '', lic: 50, lat: 44.4132, lng: 12.1971, phone: '', website: '', openingHours: '', isArchived: false, status: 'active' });
+    setRawCoords('44.4132, 12.1971'); setCoordsInvalid(false); setEditingPh(null); setError(''); setSuccess('');
+  };
+
+  const startEdit = (p: PharmacyProfile) => {
+    setEditingPh(p);
+    setForm({ 
+      name: p.name, addr: p.address, email: '', pass: '', lic: p.totalLicenses, 
+      lat: p.lat, lng: p.lng, phone: p.phone || '', website: p.website || '', openingHours: p.openingHours || '',
+      isArchived: p.isArchived || false, status: p.status || 'active'
+    });
+    setRawCoords(`${p.lat}, ${p.lng}`);
+    setShowModal(true);
+  };
+
+  return (
+    <div className="h-screen bg-brand-light flex overflow-hidden font-sans text-brand-dark">
+      <aside className="w-72 bg-brand-dark flex flex-col p-6 space-y-10 shrink-0 shadow-xl">
+        <div className="flex items-center space-x-3 px-2">
+           <div className="w-10 h-10 bg-brand-primary rounded-xl flex items-center justify-center text-white shadow-lg shadow-brand-primary/20"><ShieldIcon size={22} /></div>
+           <div><h2 className="text-xl font-display font-extrabold tracking-tight text-white">Master Hub</h2><p className="text-[9px] font-bold uppercase text-brand-primary mt-0.5 tracking-widest">Network Config</p></div>
+        </div>
+        <nav className="flex-1 space-y-1.5">
+          <SidebarItem icon={LayoutDashboard} label="Network Hubs" active={activeTab === 'active'} onClick={() => setActiveTab('active')} count={activeHubs.length} />
+          <SidebarItem icon={Users} label="Account Globali" active={activeTab === 'users'} onClick={() => setActiveTab('users')} count={registeredUsers?.length || 0} />
+          <SidebarItem icon={MapIcon} label="Geolocalizzazione" active={activeTab === 'map'} onClick={() => setActiveTab('map')} />
+          <SidebarItem icon={Archive} label="Cestino Partner" active={activeTab === 'archive'} onClick={() => setActiveTab('archive')} count={archivedHubs.length} />
+          <SidebarItem icon={BarChart3} label="Diagnostics & Reports" active={activeTab === 'diagnostics'} onClick={() => setActiveTab('diagnostics')} />
+        </nav>
+        <button onClick={logout} className="p-4 bg-white/5 rounded-xl text-white/60 flex items-center justify-center space-x-3 font-bold text-[11px] uppercase hover:bg-brand-warning hover:text-white transition-all"><LogOut size={16} /><span>Log Out</span></button>
+      </aside>
+
+      <main className="flex-1 overflow-y-auto bg-brand-light no-scrollbar relative">
+        <header className="sticky top-0 z-[50] bg-white border-b border-slate-200 px-8 py-6 flex justify-between items-center shadow-sm">
+           <div>
+              <h1 className="text-2xl font-display font-extrabold text-brand-dark">{activeTab === 'diagnostics' ? 'System Analytics' : activeTab === 'map' ? 'Global Nodes' : activeTab === 'users' ? 'Identità' : activeTab === 'active' ? 'Network Hubs' : 'Cestino'}</h1>
+              <p className="text-[11px] font-bold uppercase text-slate-400 mt-0.5 tracking-wider">Master Control Panel • Realtime Sync</p>
+           </div>
+           <div className="flex items-center space-x-4">
+              {(activeTab === 'active' || activeTab === 'archive') && (
+                <div className="flex bg-slate-100 p-1 rounded-xl mr-2">
+                  <button onClick={() => setViewMode('grid')} className={`p-2 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-white text-brand-primary shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}><LayoutGrid size={18}/></button>
+                  <button onClick={() => setViewMode('list')} className={`p-2 rounded-lg transition-all ${viewMode === 'list' ? 'bg-white text-brand-primary shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}><List size={18}/></button>
+                </div>
+              )}
+              {activeTab === 'active' && (
+                <button onClick={() => { resetForm(); setShowModal(true); }} className="px-6 py-3 bg-brand-primary text-white rounded-xl font-bold text-[13px] uppercase tracking-wider shadow-lg shadow-brand-primary/20 flex items-center space-x-2 hover:bg-brand-primary/90 active:scale-95 transition-all"><Plus size={18} strokeWidth={2.5} /><span>Provisioning</span></button>
+              )}
+           </div>
+        </header>
+
+        <div className="p-8">
+          {activeTab === 'diagnostics' && (
+            <div className="space-y-8 animate-in fade-in duration-500">
+               {/* Analytics Context Filter */}
+               <div className="flex items-center space-x-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm max-w-2xl">
+                  <Filter className="text-brand-primary" size={20} />
+                  <select 
+                    value={selectedPhId} 
+                    onChange={e => setSelectedPhId(e.target.value)}
+                    className="bg-transparent border-none outline-none font-display font-extrabold text-xl flex-1 text-brand-dark appearance-none cursor-pointer"
+                  >
+                    <option value="global">Report Globale Network</option>
+                    {activeHubs.map(h => (
+                      <option key={h.id} value={h.id}>{h.name}</option>
+                    ))}
+                  </select>
+               </div>
+
+               <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                  <StatCard icon={Users} label="Utenti Target" value={stats.totalUsers} color="emerald" />
+                  <StatCard icon={Activity} label="Aderenza Media" value={`${stats.adherence}%`} color="blue" />
+                  <StatCard icon={Database} label="Licenze Attive" value={`${stats.activeLicenses}/${stats.totalCapacity}`} color="amber" />
+                  <StatCard icon={Zap} label="Volume Refill" value={stats.refillsTotal} color="emerald" />
+               </div>
+
+               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  <div className="bg-white p-8 rounded-xl border border-slate-200 space-y-6 shadow-sm">
+                    <h3 className="font-display font-extrabold text-lg flex items-center space-x-3 text-brand-dark"><PieIcon size={20} className="text-brand-primary" /><span>Distribuzione Account</span></h3>
+                    <div className="h-[300px]">
+                       <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                             <Pie data={roleChartData} innerRadius={60} outerRadius={100} paddingAngle={5} dataKey="value">
+                                {roleChartData.map((_, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} stroke="transparent" />)}
+                             </Pie>
+                             <Tooltip contentStyle={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '11px', fontWeight: '600' }} />
+                          </PieChart>
+                       </ResponsiveContainer>
+                    </div>
+                    <div className="flex justify-center space-x-6">
+                       {roleChartData.map((d, i) => (
+                         <div key={i} className="flex items-center space-x-2">
+                            <div className="w-2 h-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
+                            <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">{d.name}: {d.value}</span>
+                         </div>
+                       ))}
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-8 rounded-xl border border-slate-200 space-y-6 shadow-sm">
+                    <h3 className="font-display font-extrabold text-lg flex items-center space-x-3 text-brand-dark"><TrendingUp size={20} className="text-brand-primary" /><span>Performance {selectedPhId === 'global' ? 'Network' : 'Hub'}</span></h3>
+                    <div className="h-[300px]">
+                       <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart data={[
+                            { day: 'Lun', qty: Math.floor(stats.refillsTotal * 0.1) },
+                            { day: 'Mar', qty: Math.floor(stats.refillsTotal * 0.4) },
+                            { day: 'Mer', qty: Math.floor(stats.refillsTotal * 0.25) },
+                            { day: 'Gio', qty: Math.floor(stats.refillsTotal * 0.6) },
+                            { day: 'Ven', qty: Math.floor(stats.refillsTotal * 0.45) },
+                            { day: 'Sab', qty: stats.refillsTotal }
+                          ]}>
+                             <defs>
+                                <linearGradient id="colorArea" x1="0" y1="0" x2="0" y2="1">
+                                   <stop offset="5%" stopColor="#10B981" stopOpacity={0.2}/>
+                                   <stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
+                                </linearGradient>
+                             </defs>
+                             <XAxis dataKey="day" hide />
+                             <Tooltip contentStyle={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '11px', fontWeight: '600' }} />
+                             <Area type="monotone" dataKey="qty" stroke="#10B981" fillOpacity={1} fill="url(#colorArea)" strokeWidth={3} />
+                          </AreaChart>
+                       </ResponsiveContainer>
+                    </div>
+                  </div>
+               </div>
+            </div>
+          )}
+
+          {activeTab === 'active' && (
+            <div className="space-y-6 animate-in fade-in duration-300">
+               {viewMode === 'grid' ? (
+                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                   {activeHubs.map(p => (
+                     <div key={p.id} className={`p-6 rounded-xl bg-white border ${p.status === 'suspended' ? 'border-brand-warning/30' : 'border-slate-200'} flex flex-col justify-between h-52 hover:border-brand-primary/50 transition-all shadow-sm group relative overflow-hidden`}>
+                        {p.status === 'suspended' && <div className="absolute top-4 right-4 px-2 py-0.5 bg-brand-warning text-[10px] font-bold text-white rounded-full uppercase tracking-wider">Sospesa</div>}
+                        <div>
+                          <div className="flex items-center space-x-3 mb-4">
+                             <div className={`w-10 h-10 rounded-xl ${p.status === 'suspended' ? 'bg-brand-warning' : 'bg-brand-primary'} flex items-center justify-center text-white shadow-sm`}><ShoppingBag size={18} /></div>
+                             <div><h4 className="text-lg font-display font-extrabold text-brand-dark leading-tight truncate max-w-[140px]">{p.name}</h4><p className="text-[11px] font-bold text-slate-400 uppercase truncate max-w-[140px] tracking-tight">{p.address}</p></div>
+                          </div>
+                          <div className="flex items-center space-x-2">
+                             <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-brand-primary" style={{ width: `${(p.usedLicenses/p.totalLicenses)*100}%` }} /></div>
+                             <span className="text-[11px] font-bold text-slate-400">{p.usedLicenses}/{p.totalLicenses}</span>
+                          </div>
+                        </div>
+                        <div className="mt-4 pt-4 border-t border-slate-50 flex justify-end">
+                           <button onClick={() => startEdit(p)} className="p-2.5 bg-slate-50 text-slate-400 rounded-lg hover:text-brand-primary transition-colors"><Edit2 size={16}/></button>
+                        </div>
+                     </div>
+                   ))}
+                 </div>
+               ) : (
+                 <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                   <table className="w-full text-left">
+                      <thead className="bg-slate-50 border-b border-slate-200">
+                         <tr>
+                           <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider">Partner</th>
+                           <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-center">Capacità</th>
+                           <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-right">Edit</th>
+                         </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {activeHubs.map(p => (
+                          <tr key={p.id} className="hover:bg-slate-50/50 transition-all group">
+                             <td className="px-6 py-4">
+                               <div className="flex items-center space-x-4">
+                                 <div className={`w-10 h-10 rounded-xl ${p.status === 'suspended' ? 'bg-brand-warning/10 text-brand-warning' : 'bg-brand-primary/10 text-brand-primary'} flex items-center justify-center font-bold text-lg`}>{p.name.charAt(0)}</div>
+                                 <div><p className="font-bold text-brand-dark group-hover:text-brand-primary transition-colors leading-tight">{p.name}</p><p className="text-[11px] font-bold text-slate-400 uppercase tracking-tight">{p.address}</p></div>
+                               </div>
+                             </td>
+                             <td className="px-6 py-4 text-center font-bold text-brand-dark">{p.usedLicenses}/{p.totalLicenses}</td>
+                             <td className="px-6 py-4 text-right"><button onClick={() => startEdit(p)} className="p-2.5 bg-slate-50 text-slate-400 rounded-lg hover:text-brand-primary transition-colors"><Edit2 size={16}/></button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                   </table>
+                 </div>
+               )}
+            </div>
+          )}
+
+          {activeTab === 'users' && (
+            <div className="space-y-8 animate-in fade-in duration-500">
+               <div className="flex items-center space-x-4 bg-white p-4 rounded-xl border border-slate-200 max-w-xl shadow-sm group">
+                 <Search className="text-slate-300 group-focus-within:text-brand-primary transition-colors" size={20} />
+                 <input placeholder="Filtra email, nome o ruolo..." value={userSearch} onChange={e => setUserSearch(e.target.value)} className="bg-transparent border-none outline-none font-bold text-lg flex-1 text-brand-dark" />
+               </div>
+               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                 <table className="w-full text-left">
+                    <thead className="bg-slate-50 border-b border-slate-200">
+                       <tr>
+                         <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider">Identità</th>
+                         <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-center">Ruolo</th>
+                         <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-center">Stato</th>
+                         <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-right">Moderazione</th>
+                       </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                       {registeredUsers.filter(u => u.name.toLowerCase().includes(userSearch.toLowerCase()) || u.email.toLowerCase().includes(userSearch.toLowerCase())).map(u => (
+                          <tr key={u.id} className="hover:bg-slate-50/50 transition-all group">
+                               <td className="px-6 py-4">
+                                 <div className="flex items-center space-x-4">
+                                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg shadow-sm ${u.status === 'suspended' ? 'bg-brand-warning/10 text-brand-warning' : 'bg-brand-primary/10 text-brand-primary'}`}>{u.name?.charAt(0)}</div>
+                                   <div><p className="font-bold text-brand-dark leading-tight">{u.name}</p><p className="text-[11px] font-bold text-slate-400 mt-0.5 uppercase tracking-tight">{u.email}</p></div>
+                                 </div>
+                               </td>
+                               <td className="px-6 py-4 text-center"><span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${u.role === UserRole.SUPER_ADMIN ? 'bg-brand-secondary/10 text-brand-secondary' : 'bg-brand-primary/10 text-brand-primary'}`}>{u.role}</span></td>
+                               <td className="px-6 py-4 text-center"><div className="flex items-center justify-center space-x-2"><div className={`w-2 h-2 rounded-full ${u.status === 'suspended' ? 'bg-brand-warning' : 'bg-brand-primary'}`} /><span className={`text-[10px] font-bold uppercase tracking-wider ${u.status === 'suspended' ? 'text-brand-warning' : 'text-brand-primary opacity-80'}`}>{u.status}</span></div></td>
+                               <td className="px-6 py-4 text-right"><button onClick={() => suspendUser(u.id, u.status !== 'suspended')} className={`px-4 py-2 rounded-lg transition-all font-bold text-[10px] uppercase tracking-wider ${u.status === 'suspended' ? 'bg-brand-primary text-white shadow-sm' : 'bg-brand-warning/10 text-brand-warning border border-brand-warning/20'}`}>{u.status === 'suspended' ? 'Riattiva' : 'Sospendi'}</button></td>
+                          </tr>
+                       ))}
+                    </tbody>
+                 </table>
+               </div>
+            </div>
+          )}
+
+          {activeTab === 'map' && (
+            <div className="h-[600px] rounded-xl overflow-hidden border border-slate-200 shadow-sm relative bg-slate-50">
+               <div id="master-map" className="h-full w-full" />
+               <button onClick={() => fetchInitialData()} className="absolute bottom-6 right-6 z-[1000] p-3 bg-brand-primary text-white rounded-xl shadow-lg hover:bg-brand-primary/90 active:scale-90 transition-all"><RefreshCw size={20} /></button>
+            </div>
+          )}
+
+          {activeTab === 'archive' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 animate-in fade-in duration-300">
+               {archivedHubs.map(p => (
+                  <div key={p.id} className="p-6 rounded-xl bg-white border border-brand-warning/20 flex flex-col justify-between h-52 transition-all shadow-sm group">
+                     <div>
+                        <div className="flex items-center space-x-3 mb-4">
+                           <div className="w-10 h-10 rounded-xl bg-brand-warning/10 flex items-center justify-center text-brand-warning shadow-sm"><Archive size={18} /></div>
+                           <div><h4 className="text-lg font-display font-extrabold text-brand-dark leading-tight truncate">{p.name}</h4><p className="text-[11px] font-bold text-slate-400 uppercase truncate tracking-tight">{p.address}</p></div>
+                        </div>
+                     </div>
+                     <div className="mt-4 pt-4 border-t border-slate-50 flex justify-end">
+                        <button onClick={() => startEdit(p)} className="p-2.5 bg-slate-50 text-slate-400 rounded-lg hover:text-brand-primary transition-colors"><RotateCcw size={16}/></button>
+                     </div>
+                  </div>
+               ))}
+               {archivedHubs.length === 0 && <div className="col-span-full py-40 text-center opacity-30 font-display font-extrabold text-2xl italic text-slate-300">Cestino Vuoto</div>}
+            </div>
+          )}
+        </div>
+      </main>
+
+      {showModal && (
+        <div className="fixed inset-0 z-[100] bg-brand-dark/80 flex items-center justify-center p-8 backdrop-blur-md animate-in zoom-in duration-200">
+           <div className="w-full max-w-2xl bg-white rounded-xl p-8 border border-slate-200 space-y-8 max-h-[95vh] overflow-y-auto no-scrollbar shadow-2xl">
+              <div className="flex justify-between items-start">
+                 <div>
+                    <h3 className="text-2xl font-display font-extrabold text-brand-dark tracking-tight">{editingPh ? 'Update Hub' : 'Network Provisioning'}</h3>
+                    <p className="text-[11px] font-bold text-brand-primary uppercase mt-0.5 tracking-wider">Master Config Network</p>
+                 </div>
+                 <button onClick={() => { setShowModal(false); resetForm(); }} className="p-2 bg-slate-50 text-slate-400 rounded-full hover:bg-slate-100 transition-colors"><X size={24} /></button>
+              </div>
+              
+              {error && <div className="p-4 bg-brand-warning/10 text-brand-warning rounded-xl text-[11px] font-bold uppercase tracking-wider text-center border border-brand-warning/20">{error}</div>}
+              {success && <div className="p-4 bg-brand-primary/10 text-brand-primary rounded-xl text-[11px] font-bold uppercase tracking-wider text-center border border-brand-primary/20 flex items-center justify-center space-x-2"><Check size={18}/><span>{success}</span></div>}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                 <div className="space-y-5">
+                    <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider ml-1">Anagrafica Hub</label>
+                    <input placeholder="Nome Farmacia *" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-brand-primary transition-all" />
+                    <input placeholder="Indirizzo Sede *" value={form.addr} onChange={e => setForm({...form, addr: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-brand-primary transition-all" />
+                    <div className="grid grid-cols-2 gap-4">
+                       <input placeholder="Telefono" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-xs outline-none focus:border-brand-primary" />
+                       <input placeholder="Sito Web" value={form.website} onChange={e => setForm({...form, website: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-xs outline-none focus:border-brand-primary" />
+                    </div>
+                    <input placeholder="Orari di Apertura (es: Lun-Ven 08-20)" value={form.openingHours} onChange={e => setForm({...form, openingHours: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-brand-primary transition-all" />
+                    <div className="space-y-2">
+                      <label className="text-[9px] font-bold uppercase text-slate-400 ml-1 tracking-wider">Geo GPS (Lat, Lng)</label>
+                      <input placeholder="44.4132, 12.1971 *" value={rawCoords} onChange={e => handleRawCoordsChange(e.target.value)} className={`w-full p-4 bg-slate-50 border ${coordsInvalid ? 'border-brand-warning/50' : 'border-slate-200'} rounded-xl text-brand-primary text-sm font-bold outline-none focus:border-brand-primary transition-colors`} />
+                    </div>
+                 </div>
+
+                 <div className="space-y-5">
+                    <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider ml-1">Access Protocol</label>
+                    {!editingPh ? (
+                      <>
+                        <input placeholder="Master Email Hub *" value={form.email} onChange={e => setForm({...form, email: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm outline-none focus:border-brand-primary transition-all" />
+                        <input placeholder="Initial Password *" type="password" value={form.pass} onChange={e => setForm({...form, pass: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm outline-none focus:border-brand-primary transition-all" />
+                      </>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                          <label className="text-[9px] font-bold uppercase text-slate-400 mb-3 block tracking-wider">System Safety</label>
+                          <div className="grid grid-cols-1 gap-2">
+                             <button onClick={() => setForm({...form, isArchived: !form.isArchived})} className={`w-full p-3 rounded-lg flex items-center justify-between font-bold text-[10px] uppercase tracking-wider transition-all ${form.isArchived ? 'bg-brand-primary/10 text-brand-primary' : 'bg-brand-warning/10 text-brand-warning'}`}>
+                                <span>{form.isArchived ? 'Ripristina Hub' : 'Archivia (Bin)'}</span>
+                                {form.isArchived ? <RotateCcw size={16} /> : <Archive size={16} />}
+                             </button>
+                             <button onClick={async () => { try { await suspendPharmacy(editingPh.id, form.status !== 'suspended'); setForm({...form, status: form.status === 'suspended' ? 'active' : 'suspended'}); } catch(e){} }} className={`w-full p-3 rounded-lg flex items-center justify-between font-bold text-[10px] uppercase tracking-wider transition-all ${form.status === 'suspended' ? 'bg-brand-warning text-white shadow-md' : 'bg-brand-warning/10 text-brand-warning border border-brand-warning/20'}`}>
+                                <span>{form.status === 'suspended' ? 'Hub Sospeso' : 'Sospendi Hub'}</span>
+                                {form.status === 'suspended' ? <Power size={16} /> : <Ban size={16} />}
+                             </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    <div className="pt-2 space-y-4">
+                       <div className="flex justify-between items-center px-1">
+                          <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Licenze</label>
+                          <input type="number" value={form.lic} onChange={e => setForm({...form, lic: parseInt(e.target.value) || 0})} className="w-20 p-2 bg-slate-50 border border-slate-200 rounded-xl text-brand-primary text-center font-bold text-lg outline-none" />
+                       </div>
+                       <input type="range" min="10" max="5000" step="10" value={form.lic} onChange={e => setForm({...form, lic: parseInt(e.target.value)})} className="w-full accent-brand-primary h-1.5 bg-slate-100 rounded-full cursor-pointer" />
+                    </div>
+                 </div>
+              </div>
+
+              <div className="pt-6 border-t border-slate-100">
+                <button disabled={isLoading || coordsInvalid} onClick={handleAction} className="w-full py-4 bg-brand-primary text-white rounded-xl font-bold text-lg shadow-lg shadow-brand-primary/20 flex items-center justify-center space-x-3 active:scale-95 disabled:opacity-30 transition-all">
+                  {isLoading ? <Loader2 className="animate-spin w-6 h-6" /> : <Save size={24} />}
+                  <span>{editingPh ? 'Conferma Update' : 'Esegui Provisioning'}</span>
+                </button>
+              </div>
+           </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const SidebarItem = ({ icon: Icon, label, active, onClick, count }: any) => (
+  <button onClick={onClick} className={`w-full p-4 rounded-xl flex items-center justify-between transition-all group ${active ? 'bg-brand-primary text-white shadow-lg shadow-brand-primary/20' : 'text-white/50 hover:bg-white/5 hover:text-white'}`}>
+    <div className="flex items-center space-x-3"><Icon size={20} strokeWidth={active ? 2.5 : 2} /><span className={`font-bold text-[11px] uppercase tracking-wider ${active ? 'opacity-100' : 'opacity-80'}`}>{label}</span></div>
+    {count > 0 && <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${active ? 'bg-white text-brand-primary' : 'bg-brand-primary text-white shadow-sm'}`}>{count}</span>}
+  </button>
+);
+
+const StatCard = ({ icon: Icon, label, value, color }: any) => (
+  <div className="p-6 bg-white border border-slate-200 rounded-xl space-y-4 shadow-sm hover:shadow-md transition-all group">
+     <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${color === 'emerald' ? 'bg-brand-primary/10 text-brand-primary' : color === 'blue' ? 'bg-brand-secondary/10 text-brand-secondary' : 'bg-brand-warning/10 text-brand-warning'} shadow-sm`}><Icon size={20} strokeWidth={2.5} /></div>
+     <div className="space-y-1">
+        <p className="text-[11px] font-bold uppercase text-slate-400 tracking-wider">{label}</p>
+        <p className="text-2xl font-display font-extrabold text-brand-dark group-hover:text-brand-primary transition-colors">{value}</p>
+     </div>
+  </div>
+);
+
+export default AdminDashboard;

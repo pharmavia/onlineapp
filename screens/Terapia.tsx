@@ -1,0 +1,429 @@
+
+import React, { useState, useMemo } from 'react';
+import { 
+  Plus, Package, Edit2, CheckCircle2, ShieldAlert, ShoppingBag, X, 
+  Trash2, AlertTriangle, Loader2, Check, Archive, RotateCcw, ChevronDown, ChevronUp 
+} from 'lucide-react';
+import { usePharmaviaStore } from '../store';
+import { UserRole } from '../types';
+
+interface TerapiaProps {
+  onAddClick: (medId?: string | null) => void;
+}
+
+const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
+  const { 
+    medications, currentUser, activePatientId, 
+    connections, requestRefill, deleteMedication, updateMedication,
+    pharmacies, refillRequests, registeredUsers, settings, updateSettings, setToast
+  } = usePharmaviaStore();
+
+  const isListView = settings.isListView;
+  const toggleView = () => updateSettings({ isListView: !isListView });
+  
+  const [showHubInfo, setShowHubInfo] = useState(true);
+  const [showArchived, setShowArchived] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmRefillId, setConfirmRefillId] = useState<string | null>(null);
+  const [requestingMedId, setRequestingMedId] = useState<string | null>(null);
+  const [expandedMedId, setExpandedMedId] = useState<string | null>(null);
+  const [showSuccessToast, setShowSuccessToast] = useState(false);
+  
+  const speak = (text: string) => {
+    if (!settings.ttsEnabled) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = settings.language === 'IT' ? 'it-IT' : 'en-US';
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const isCaregiver = currentUser?.role === UserRole.CAREGIVER;
+  const targetPatientId = isCaregiver ? activePatientId : currentUser?.id;
+  
+  const patientProfile = registeredUsers.find(u => u.id === targetPatientId) || currentUser;
+
+  const connection = isCaregiver && targetPatientId 
+    ? connections.find(c => String(c.caregiverId) === String(currentUser?.id) && String(c.patientId) === String(targetPatientId))
+    : null;
+
+  const hasViewPermission = !isCaregiver || connection?.permissions.view;
+  const canEdit = !isCaregiver || connection?.permissions.edit;
+  const isLicensed = !!patientProfile?.pharmacyId;
+
+  const activeMeds = useMemo(() => medications.filter(m => String(m.patientId) === String(targetPatientId) && !m.isArchived), [medications, targetPatientId]);
+  const archivedMeds = useMemo(() => medications.filter(m => String(m.patientId) === String(targetPatientId) && m.isArchived), [medications, targetPatientId]);
+
+  const handleRefill = async (medicationId: string) => {
+    if (!targetPatientId || !patientProfile?.pharmacyId || requestingMedId) {
+      return;
+    }
+    
+    setRequestingMedId(medicationId);
+    try {
+      const res = await requestRefill(targetPatientId, patientProfile.pharmacyId, medicationId);
+      if (res.success) {
+        setShowSuccessToast(true);
+        setConfirmRefillId(null);
+        setTimeout(() => setShowSuccessToast(false), 3000);
+      } else {
+        setToast("Errore durante la prenotazione: " + (res.error || "Riprova più tardi."), "error");
+      }
+    } catch (err) {
+      console.error("Refill Request System Error", err);
+    } finally {
+      setRequestingMedId(null);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (isCaregiver && !connection?.permissions.edit) {
+      setToast("Non hai il permesso di eliminare terapie", "error");
+      return;
+    }
+    await deleteMedication(id);
+    setConfirmDeleteId(null);
+  };
+
+  const handleToggleArchive = async (id: string, currentlyArchived: boolean) => {
+    if (isCaregiver && !connection?.permissions.edit) {
+      setToast("Non hai il permesso di archiviare terapie", "error");
+      return;
+    }
+    await updateMedication(id, { isArchived: !currentlyArchived });
+  };
+
+  const textColor = settings.isDarkMode ? 'text-white' : 'text-slate-900';
+  const cardBg = settings.isDarkMode ? 'bg-slate-900/40' : 'bg-white';
+  const borderColor = settings.isDarkMode ? 'border-emerald-500/10' : 'border-slate-200';
+
+  return (
+    <div className="space-y-6 pb-24 animate-in fade-in duration-500 max-w-md mx-auto relative" onClick={(e) => {
+      if (settings.ttsEnabled) {
+        const target = e.target as HTMLElement;
+        const text = target.innerText || target.getAttribute('aria-label');
+        if (text) speak(text);
+      }
+    }}>
+      {showSuccessToast && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] px-6 py-3 bg-emerald-500 text-white rounded-full shadow-2xl flex items-center space-x-3 animate-in slide-in-from-top duration-300">
+          <Check size={18} strokeWidth={4} />
+          <span className="text-xs font-black uppercase tracking-widest">Richiesta Inviata!</span>
+        </div>
+      )}
+
+      <header className="flex justify-between items-center px-1">
+        <div>
+          <h1 className={`text-2xl font-black tracking-tight ${textColor} leading-none`}>Piano Terapia</h1>
+          <p className="text-[9px] font-black uppercase text-emerald-500 tracking-[0.2em] mt-1 opacity-60">Gestione Salute</p>
+        </div>
+        {canEdit && hasViewPermission && (
+          <button 
+            id="add-med-button"
+            onClick={() => onAddClick(null)} 
+            className="w-12 h-12 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-lg active:scale-90 transition-all"
+          >
+            <Plus size={24} strokeWidth={3} />
+          </button>
+        )}
+      </header>
+
+      {!hasViewPermission ? (
+        <div className={`p-10 rounded-2xl border ${borderColor} ${cardBg} text-center space-y-6`}>
+          <div className="w-20 h-20 bg-red-500/10 text-red-500 rounded-xl flex items-center justify-center mx-auto">
+            <ShieldAlert size={40} />
+          </div>
+          <div className="space-y-2">
+            <h2 className={`text-xl font-black tracking-tight ${textColor}`}>Accesso Negato</h2>
+            <p className="text-xs font-medium opacity-50 leading-relaxed">
+              Il paziente ha rimosso i tuoi permessi di visualizzazione. Contatta il paziente per ripristinare l'accesso.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <>
+          {isLicensed ? (
+        <div className={`p-5 rounded-2xl border flex items-center justify-between shadow-xl group hover:scale-[1.02] transition-all duration-300 ${settings.isDarkMode ? 'bg-emerald-500/5 border-emerald-500/30' : 'bg-emerald-50 border-emerald-200'}`}>
+           <div className="flex items-center space-x-4">
+              <div className="w-12 h-12 rounded-xl bg-emerald-500 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20">
+                 <ShoppingBag size={22} strokeWidth={3} />
+              </div>
+              <div className="flex-1 min-w-0">
+                 <p className="text-[8px] font-black uppercase text-emerald-500 mb-0.5 tracking-wider">Hub Premium Attivo</p>
+                 <h4 className={`font-black text-lg ${textColor} leading-none truncate`}>
+                   {pharmacies.find(p => p.id === patientProfile?.pharmacyId)?.name || 'Partner Collegato'}
+                 </h4>
+              </div>
+           </div>
+           <CheckCircle2 size={18} className="text-emerald-500 opacity-40 shrink-0 group-hover:opacity-100 transition-opacity" />
+        </div>
+      ) : showHubInfo && (
+        <div className={`p-4 rounded-2xl border flex items-center justify-between shadow-sm animate-in slide-in-from-top duration-500 ${settings.isDarkMode ? 'bg-amber-500/5 border-amber-500/20' : 'bg-amber-50 border-amber-200'}`}>
+           <div className="flex items-center space-x-3">
+              <ShieldAlert size={18} className="text-amber-500 shrink-0" />
+              <p className={`text-[10px] font-bold leading-tight ${settings.isDarkMode ? 'text-amber-500/60' : 'text-amber-700'}`}>Attiva il ritiro smart in farmacia per saltare la coda.</p>
+           </div>
+           <button onClick={() => setShowHubInfo(false)} className="p-2 hover:bg-amber-500/10 rounded-lg transition-colors"><X size={14} className="text-amber-500/30" /></button>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-2">
+          <h3 className={`text-[9px] font-black uppercase tracking-[0.4em] ${textColor} opacity-30`}>Terapie Attive</h3>
+          <button 
+            onClick={toggleView}
+            className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md transition-all ${isListView ? 'bg-emerald-500 text-white' : 'bg-emerald-500/10 text-emerald-500'}`}
+          >
+            {isListView ? 'Lista' : 'Card'}
+          </button>
+        </div>
+        <div className={isListView ? "space-y-1" : "space-y-3"}>
+          {activeMeds.length > 0 ? activeMeds.map((m) => {
+            const lowStock = m.remainingDoses < 5;
+            const activeRequest = refillRequests.find(r => 
+              String(r.patientId) === String(targetPatientId) && 
+              String(r.medicationId) === String(m.id) && 
+              (r.status === 'PENDING' || r.status === 'READY')
+            );
+
+            const isConfirmingDelete = confirmDeleteId === m.id;
+            const isConfirmingRefill = confirmRefillId === m.id;
+            const isRequestingThis = requestingMedId === m.id;
+
+            if (isListView && !isConfirmingDelete && !isConfirmingRefill) {
+              const isExpanded = expandedMedId === m.id;
+              return (
+                <div 
+                  key={m.id} 
+                  className={`flex flex-col p-3 rounded-xl border ${cardBg} ${borderColor} shadow-sm transition-all active:scale-[0.99]`}
+                  onClick={() => setExpandedMedId(isExpanded ? null : m.id)}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center space-x-3 flex-1 min-w-0">
+                      <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${lowStock ? 'bg-rose-500/10 text-rose-500' : 'bg-emerald-500/10 text-emerald-500'}`}>
+                        <Package size={20} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h4 className={`font-black text-sm leading-tight ${textColor} truncate`}>{m.name}</h4>
+                        <div className="flex items-center space-x-2">
+                          <p className="text-[10px] font-bold opacity-40 uppercase tracking-tight">{m.dosage}</p>
+                          {activeRequest && (
+                            <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${activeRequest.status === 'READY' ? 'bg-blue-500 text-white' : 'bg-emerald-500/10 text-emerald-500'}`}>
+                              {activeRequest.status === 'READY' ? 'Pronto' : 'Inviato'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-4">
+                      <div className="text-right">
+                        <p className={`text-sm font-black leading-none ${lowStock ? 'text-rose-500' : 'text-emerald-500'}`}>{m.remainingDoses}</p>
+                        <p className="text-[8px] font-black uppercase opacity-30">Unità</p>
+                      </div>
+                      <ChevronDown size={14} className={`transition-transform ${isExpanded ? 'rotate-180' : ''} opacity-20`} />
+                    </div>
+                  </div>
+                  
+                  {isExpanded && (
+                    <div className="mt-3 pt-3 border-t border-emerald-500/5 space-y-3 animate-in slide-in-from-top duration-200">
+                      {m.instructions && (
+                        <p className="text-[10px] font-medium opacity-40 italic leading-tight">
+                          {m.instructions}
+                        </p>
+                      )}
+                      {canEdit && (
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center space-x-1">
+                            <button 
+                              onClick={(e) => { e.stopPropagation(); onAddClick(m.id); }} 
+                              className="p-3 text-emerald-500 hover:bg-emerald-500/10 rounded-xl transition-colors flex items-center space-x-2"
+                            >
+                              <Edit2 size={16} />
+                              <span className="text-[9px] font-black uppercase tracking-widest">Modifica</span>
+                            </button>
+                            <button 
+                              onClick={(e) => { e.stopPropagation(); setConfirmRefillId(m.id); }} 
+                              disabled={!isLicensed || !!activeRequest || isRequestingThis}
+                              className={`p-3 rounded-xl transition-colors flex items-center space-x-2 ${(!isLicensed || !!activeRequest) ? 'text-slate-400 opacity-20' : 'text-blue-500 hover:bg-blue-500/10'}`}
+                            >
+                              <ShoppingBag size={16} />
+                              <span className="text-[9px] font-black uppercase tracking-widest">Refill</span>
+                            </button>
+                          </div>
+                          <div className="flex items-center space-x-1">
+                            <button 
+                              onClick={(e) => { e.stopPropagation(); handleToggleArchive(m.id, false); }} 
+                              className="p-3 text-amber-500 hover:bg-amber-500/10 rounded-xl transition-colors"
+                            >
+                              <Archive size={16} />
+                            </button>
+                            <button 
+                              onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(m.id); }} 
+                              className="p-3 text-rose-500 hover:bg-rose-500/10 rounded-xl transition-colors"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            return (
+              <div key={m.id} className={`p-6 rounded-2xl border ${cardBg} ${borderColor} shadow-md transition-all duration-300 hover:scale-[1.02] hover:shadow-lg hover:border-emerald-500/20`}>
+              {isConfirmingDelete ? (
+                <div className="py-4 space-y-4 animate-in zoom-in duration-200">
+                   <div className="flex flex-col items-center text-center space-y-2">
+                      <AlertTriangle size={32} className="text-rose-500" />
+                      <p className="text-xs font-black uppercase text-rose-500 tracking-widest leading-none">Eliminare Terapia?</p>
+                      <p className={`text-[10px] font-bold opacity-40 ${textColor}`}>Tutti i dati verranno rimossi da Pharmavia.</p>
+                   </div>
+                   <div className="grid grid-cols-2 gap-3">
+                      <button onClick={() => handleDelete(m.id)} className="py-3 bg-rose-500 text-white rounded-xl font-black text-[10px] uppercase shadow-lg shadow-rose-500/20 active:scale-95 transition-all">Elimina</button>
+                      <button onClick={() => setConfirmDeleteId(null)} className="py-3 bg-slate-500/10 text-slate-500 rounded-xl font-black text-[10px] uppercase active:scale-95 transition-all">Annulla</button>
+                   </div>
+                </div>
+              ) : isConfirmingRefill ? (
+                <div className="py-4 space-y-4 animate-in zoom-in duration-200">
+                   <div className="flex flex-col items-center text-center space-y-2">
+                      <ShoppingBag size={32} className="text-emerald-500" />
+                      <p className="text-xs font-black uppercase text-emerald-500 tracking-widest leading-none">Confermare Prenotazione?</p>
+                      <p className={`text-[10px] font-bold opacity-40 ${textColor}`}>Verrà inviata una richiesta di refill alla tua farmacia.</p>
+                   </div>
+                   <div className="grid grid-cols-2 gap-3">
+                      <button 
+                        disabled={isRequestingThis}
+                        onClick={() => handleRefill(m.id)} 
+                        className="py-3 bg-emerald-500 text-white rounded-xl font-black text-[10px] uppercase shadow-lg shadow-emerald-500/20 active:scale-95 transition-all flex items-center justify-center space-x-2"
+                      >
+                        {isRequestingThis && <Loader2 size={12} className="animate-spin" />}
+                        <span>Conferma</span>
+                      </button>
+                      <button onClick={() => setConfirmRefillId(null)} className="py-3 bg-slate-500/10 text-slate-500 rounded-xl font-black text-[10px] uppercase active:scale-95 transition-all">Annulla</button>
+                   </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex justify-between items-start mb-6">
+                    <div className="flex items-start space-x-4 flex-1">
+                      <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-inner ${lowStock ? 'bg-rose-500/10 text-rose-500' : 'bg-emerald-500/10 text-emerald-500'}`}>
+                        <Package size={24} />
+                      </div>
+                      <div className="flex-1">
+                        <h4 className={`font-black text-xl leading-tight mb-1 ${textColor} break-words`}>{m.name}</h4>
+                        <p className="text-[11px] font-bold opacity-40 uppercase tracking-tight">{m.dosage}</p>
+                        {m.instructions && <p className="text-[10px] font-medium opacity-30 italic mt-2 leading-tight line-clamp-2">{m.instructions}</p>}
+                      </div>
+                    </div>
+                    <div className="text-right ml-4 shrink-0">
+                      <p className={`text-2xl font-black leading-none ${lowStock ? 'text-rose-500' : 'text-emerald-500'}`}>{m.remainingDoses}</p>
+                      <p className="text-[9px] font-black uppercase opacity-30 mt-1">Unità</p>
+                    </div>
+                  </div>
+                  
+                  <div className="flex items-center space-x-2">
+                    <button 
+                      disabled={!isLicensed || !!activeRequest || isRequestingThis || !canEdit}
+                      onClick={() => setConfirmRefillId(m.id)} 
+                      className={`flex-1 py-4 rounded-xl font-black text-[11px] uppercase transition-all border flex items-center justify-center space-x-2 shadow-sm ${
+                        !isLicensed 
+                          ? 'bg-slate-500/5 border-slate-500/20 text-slate-500 opacity-20' 
+                          : activeRequest 
+                            ? activeRequest.status === 'READY' 
+                               ? 'bg-blue-500 text-white border-blue-400 shadow-lg shadow-blue-500/20 active:scale-95' 
+                               : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500/50 cursor-default'
+                            : lowStock 
+                              ? 'bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/20 active:scale-95' 
+                              : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500 hover:bg-emerald-500 hover:text-white active:scale-95'
+                      }`}
+                    >
+                      {isRequestingThis && <Loader2 size={14} className="animate-spin" />}
+                      <span>
+                        {activeRequest 
+                          ? (activeRequest.status === 'READY' ? 'Ritiro Pronto in Farmacia!' : 'Richiesta Inviata') 
+                          : isRequestingThis 
+                            ? 'Invio...' 
+                            : !canEdit
+                              ? 'Senza Permesso'
+                              : isLicensed 
+                                ? (lowStock ? 'Rifornimento Urgente' : 'Prenota Ritiro') 
+                                : 'Hub non attivo'}
+                      </span>
+                    </button>
+                    {canEdit && (
+                      <div className="flex space-x-1">
+                        <button onClick={() => onAddClick(m.id)} className="w-12 h-12 flex items-center justify-center bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-90 hover:bg-emerald-500 hover:text-white transition-all">
+                          <Edit2 size={18} />
+                        </button>
+                        <button onClick={() => handleToggleArchive(m.id, false)} className="w-12 h-12 flex items-center justify-center bg-amber-500/10 text-amber-500 rounded-xl border border-amber-500/20 active:scale-90 hover:bg-amber-500 hover:text-white transition-all">
+                          <Archive size={18} />
+                        </button>
+                        <button onClick={() => setConfirmDeleteId(m.id)} className="w-12 h-12 flex items-center justify-center bg-rose-500/5 text-rose-500/40 rounded-xl border border-rose-500/10 active:scale-90 hover:bg-rose-500 hover:text-white transition-all">
+                          <Trash2 size={18} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        }) : (
+          <div className="py-20 text-center opacity-20 font-black uppercase tracking-[0.4em] text-[10px]">
+            Nessun farmaco nel piano
+          </div>
+        )}
+      </div>
+    </div>
+
+    {archivedMeds.length > 0 && (
+          <div className="mt-10 pt-6 border-t border-emerald-950/20">
+            <button 
+              onClick={() => setShowArchived(!showArchived)}
+              className="w-full flex items-center justify-between p-4 bg-emerald-950/10 rounded-xl border border-emerald-900/10 active:scale-[0.98] transition-all"
+            >
+              <div className="flex items-center space-x-3 text-emerald-500/60 font-black text-[10px] uppercase tracking-widest">
+                <Archive size={16} />
+                <span>Terapie Archiviate ({archivedMeds.length})</span>
+              </div>
+              {showArchived ? <ChevronUp size={18} className="text-emerald-500/40" /> : <ChevronDown size={18} className="text-emerald-500/40" />}
+            </button>
+            
+            {showArchived && (
+              <div className="mt-4 space-y-3 animate-in slide-in-from-top duration-300">
+                {archivedMeds.map(m => (
+                  <div key={m.id} className={`p-4 rounded-xl border ${cardBg} ${borderColor} opacity-60 flex items-center justify-between shadow-sm`}>
+                    <div className="flex items-center space-x-3">
+                      <div className="w-10 h-10 rounded-lg bg-slate-500/10 text-slate-500 flex items-center justify-center">
+                        <Package size={18} />
+                      </div>
+                      <div>
+                        <h4 className={`font-black text-sm ${textColor}`}>{m.name}</h4>
+                        <p className="text-[8px] font-bold uppercase opacity-40">{m.dosage}</p>
+                      </div>
+                    </div>
+                    {canEdit && (
+                      <div className="flex space-x-1">
+                        <button onClick={() => handleToggleArchive(m.id, true)} className="p-2 bg-emerald-500/10 text-emerald-500 rounded-lg border border-emerald-500/10 active:scale-90">
+                           <RotateCcw size={16} />
+                        </button>
+                        <button onClick={() => setConfirmDeleteId(m.id)} className="p-2 bg-rose-500/10 text-rose-500 rounded-lg border border-rose-500/10 active:scale-90">
+                           <Trash2 size={16} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </>
+      )}
+    </div>
+  );
+};
+
+export default Terapia;

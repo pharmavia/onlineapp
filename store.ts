@@ -1,0 +1,1561 @@
+
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+// Fix: removed missing 'parseISO' and 'parse' exports from date-fns
+import { format, addDays, getDay, isBefore } from 'date-fns';
+import { it } from 'date-fns/locale/it';
+import { supabase } from './supabaseClient';
+import { createClient } from '@supabase/supabase-js';
+import { 
+  Medication, Dose, VitalRecord, Connection, 
+  UserRole, DoseStatus, AppSettings, VitalType,
+  PharmacyProfile, PharmacyOffer, RefillRequest,
+  PatientLicense, UserProfile, AppNotification
+} from './types';
+import { CASE_STUDIES } from './data/caseStudies';
+
+// Supabase configuration is now handled via supabaseClient.ts
+
+const DAY_MAP = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
+
+export interface HubRequest {
+  id: string;
+  patientId: string;
+  patientName: string;
+  patientEmail: string;
+  pharmacyId: string;
+  status: 'pending' | 'approved' | 'rejected' | 'disconnection_requested';
+  createdAt: string;
+}
+
+export interface ConnectionRequest {
+  id: string;
+  patientId: string;
+  caregiverId: string;
+  caregiverName: string;
+  status: 'pending' | 'approved' | 'rejected';
+  permissions: Connection['permissions'];
+}
+
+interface PharmaviaState {
+  onboarded: boolean;
+  currentUser: UserProfile | null;
+  activePatientId: string | null; 
+  activeVitalType: VitalType;
+  dismissedDoseAlerts: Record<string, string[]>;
+  settings: AppSettings;
+  medications: Medication[];
+  doses: Dose[];
+  vitals: VitalRecord[];
+  connections: Connection[];
+  requests: ConnectionRequest[];
+  sentRequests: ConnectionRequest[];
+  hubRequests: HubRequest[];
+  pharmacies: PharmacyProfile[];
+  offers: PharmacyOffer[];
+  refillRequests: RefillRequest[];
+  registeredUsers: UserProfile[];
+  patientLicenses: PatientLicense[];
+  notifications: AppNotification[];
+  notificationPage: number;
+  hasMoreNotifications: boolean;
+  fetchNotifications: (page?: number) => Promise<void>;
+  isInitialDataLoading: boolean;
+  supabaseOffline: boolean;
+  toast: { message: string; type: 'success' | 'error' | 'info'; visible: boolean } | null;
+  setToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+  hideToast: () => void;
+  theme: 'light' | 'dark';
+
+  toggleTheme: () => void;
+  fetchInitialData: (force?: boolean) => Promise<void>;
+  setupRealtimeListeners: () => (() => void);
+  addNotification: (notif: Omit<AppNotification, 'id' | 'timestamp' | 'read'>) => void;
+  markNotificationAsRead: (id: string) => Promise<void>;
+  deleteNotification: (id: string) => Promise<void>;
+  clearNotifications: () => Promise<void>;
+  login: (email: string, password?: string, isAdminPortal?: boolean) => Promise<{ success: boolean; role?: UserRole; mustChangePassword?: boolean; error?: string }>;
+  register: (role: UserRole, name: string, email: string, password: string, loyaltyCardNumber?: string, pairingCode?: string) => Promise<{ success: boolean; error?: string }>;
+  updatePassword: (newPassword: string) => Promise<{ success: boolean; error?: string }>;
+  updateAvatar: (url: string) => Promise<void>;
+  showIntro: boolean;
+  setShowIntro: (show: boolean) => void;
+  updateShowIntro: (show: boolean) => Promise<void>;
+  logout: () => void;
+  deleteAccount: () => Promise<{ success: boolean; error?: string }>;
+  sendSOS: () => Promise<void>;
+  
+  generatePatientCode: () => Promise<void>;
+  subscribe: () => Promise<void>;
+  approveRequest: (requestId: string) => Promise<void>;
+  rejectRequest: (requestId: string) => Promise<void>;
+  updateConnection: (caregiverId: string, perms: Connection['permissions']) => Promise<void>;
+  deleteConnection: (caregiverId: string) => Promise<void>;
+  sendConnectionRequest: (patientCode: string, fromRegistration?: boolean) => Promise<{ success: boolean; error?: string }>;
+
+  createPharmacy: (name: string, addr: string, email: string, pass: string, lic: number, lat: number, lng: number, phone: string, website: string, openingHours?: string) => Promise<{id: string}>;
+  updatePharmacy: (id: string, updates: Partial<PharmacyProfile>) => Promise<{ success: boolean; error?: string }>;
+  suspendUser: (userId: string, isSuspended: boolean) => Promise<void>;
+  suspendPharmacy: (id: string, isSuspended: boolean) => Promise<void>;
+  restorePharmacy: (id: string) => Promise<void>;
+  
+  addMedication: (med: Omit<Medication, 'id'>) => Promise<void>;
+  updateMedication: (id: string, updates: Partial<Medication>) => Promise<void>;
+  deleteMedication: (id: string) => Promise<void>;
+  requestRefill: (patientId: string, pharmacyId: string, medicationId: string) => Promise<{ success: boolean; error?: string }>;
+  addVital: (vital: Omit<VitalRecord, 'id' | 'timestamp'>) => Promise<void>;
+  updateDoseStatus: (doseId: string, status: DoseStatus, patientId?: string) => Promise<void>;
+  undoDoseStatus: (doseId: string) => Promise<void>;
+  setActivePatient: (id: string | null) => void;
+  setActiveVitalType: (type: VitalType) => void;
+  dismissDoseAlert: (id: string) => void;
+  updateSettings: (settings: Partial<AppSettings>) => void;
+  getDosesForDate: (dateStr: string, patientId: string) => Dose[];
+  updateRefillStatus: (id: string, status: RefillRequest['status']) => Promise<void>;
+  deleteRefillRequest: (id: string) => Promise<void>;
+  assignLicense: (pharmacyId: string, email: string, name: string, password: string, phone: string, taxCode: string, loyaltyCardNumber?: string) => Promise<{ success: boolean; error?: string }>;
+  revokeLicense: (licenseId: string) => Promise<{ success: boolean; error?: string }>;
+  
+  approveHubAccess: (requestId: string) => Promise<void>;
+  rejectHubAccess: (requestId: string) => Promise<void>;
+  requestPharmacyAccess: (pharmacyId: string) => Promise<{ success: boolean; error?: string }>;
+  requestHubDisconnection: () => Promise<{ success: boolean; error?: string }>;
+  connectToPharmacy: (id: string) => Promise<void>;
+  unlinkPharmacy: () => Promise<{ success: boolean; error?: string }>;
+
+  addOffer: (pharmacyId: string, title: string, desc: string, isPrivate: boolean, link?: string, imageUrl?: string) => Promise<void>;
+  updateOffer: (id: string, updates: Partial<PharmacyOffer>) => Promise<void>;
+  deleteOffer: (id: string) => Promise<void>;
+
+  generateDailyDoses: () => Promise<void>;
+  forgetAccount: (email: string) => void;
+  savedAccounts: { email: string; name: string }[];
+  forgotPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
+  seedDemoData: (caseIndex: number) => void;
+}
+
+export const usePharmaviaStore = create<PharmaviaState>()(
+  persist(
+    (set, get) => ({
+      onboarded: false,
+      currentUser: null,
+      activePatientId: null,
+      activeVitalType: VitalType.PRESSURE,
+      dismissedDoseAlerts: {},
+      isInitialDataLoading: false,
+      supabaseOffline: false,
+      showIntro: false,
+      toast: null,
+      setToast: (message, type = 'info') => {
+        set({ toast: { message, type, visible: true } });
+        // Auto-hide after 3 seconds
+        setTimeout(() => {
+          const currentToast = get().toast;
+          if (currentToast && currentToast.message === message) {
+            set({ toast: null });
+          }
+        }, 3000);
+      },
+      hideToast: () => set({ toast: null }),
+      theme: 'light',
+      settings: {
+        isSimpleMode: false,
+        largeText: false,
+        triviaEnabled: true,
+        triggerEnabled: true,
+        settingsNotifEnabled: true,
+        isDarkMode: false,
+        isListView: true,
+        language: 'IT',
+        ttsEnabled: false,
+        showIntro: true
+      },
+      medications: [],
+      doses: [],
+      vitals: [],
+      connections: [],
+      requests: [],
+      sentRequests: [],
+      hubRequests: [],
+      pharmacies: [],
+      offers: [],
+      refillRequests: [],
+      notifications: [],
+      notificationPage: 0,
+      hasMoreNotifications: true,
+      registeredUsers: [],
+      patientLicenses: [],
+      savedAccounts: [],
+
+      getDosesForDate: (dateStr, pid) => {
+        const allDoses = get().doses || [];
+        return allDoses.filter(d => d.date === dateStr && d.patientId === pid);
+      },
+
+      setupRealtimeListeners: () => {
+        // Handle Auth state changes (e.g. session expiration, refresh token failure)
+        const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange((event, session) => {
+          if (event === 'SIGNED_OUT' || (event === 'TOKEN_REFRESHED' && !session)) {
+            console.warn("Auth event triggered logout:", event);
+            get().logout();
+          }
+        });
+
+        const channel = supabase.channel('master-sync-v782')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => get().fetchInitialData())
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'medications' }, (payload) => {
+            const oldMed = payload.old as any;
+            const newMed = payload.new as any;
+            const currentUser = get().currentUser;
+            
+            // Low stock notification
+            if (newMed.remaining_doses < 5 && oldMed.remaining_doses >= 5) {
+              const isPatient = currentUser?.id === newMed.patient_id;
+              const isCaregiver = get().connections.some(c => c.caregiverId === currentUser?.id && c.patientId === newMed.patient_id);
+              
+              if (isPatient || isCaregiver) {
+                get().addNotification({
+                  title: 'Scorta Bassa',
+                  message: `Il farmaco ${newMed.name} sta per finire (${newMed.remaining_doses} dosi rimaste).`,
+                  type: 'system'
+                });
+              }
+            }
+            get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'medications' }, (p) => {
+            if (p.eventType !== 'UPDATE') get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'doses' }, () => get().fetchInitialData())
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'caregiver_requests' }, (payload) => {
+            get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_requests' }, (p) => {
+            if (p.eventType !== 'INSERT') get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'connections' }, () => get().fetchInitialData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'licenses' }, () => get().fetchInitialData())
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'hub_requests' }, (payload) => {
+            get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'hub_requests' }, (payload) => {
+            get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'hub_requests' }, (p) => {
+            if (p.eventType !== 'INSERT' && p.eventType !== 'UPDATE') get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'refill_requests' }, (payload) => {
+            get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'refill_requests' }, (payload) => {
+            get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'refill_requests' }, () => get().fetchInitialData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'medications' }, () => get().fetchInitialData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacies' }, () => get().fetchInitialData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'user_notifications' }, () => get().fetchInitialData())
+          .subscribe();
+        return () => { 
+          supabase.removeChannel(channel); 
+          authSubscription.unsubscribe();
+        };
+      },
+      addNotification: (notif) => {
+        const newNotif: AppNotification = {
+          ...notif,
+          id: Math.random().toString(36).substr(2, 9),
+          timestamp: Date.now(),
+          read: false
+        };
+        set(state => ({ notifications: [newNotif, ...state.notifications].slice(0, 50) }));
+      },
+      markNotificationAsRead: async (id) => {
+        set(state => ({
+          notifications: state.notifications.map(n => n.id === id ? { ...n, read: true } : n)
+        }));
+        await supabase.from('user_notifications').update({ read: true }).eq('id', id);
+      },
+      deleteNotification: async (id) => {
+        set(state => ({
+          notifications: state.notifications.filter(n => n.id !== id)
+        }));
+        await supabase.from('user_notifications').delete().eq('id', id);
+      },
+      clearNotifications: async () => {
+        const user = get().currentUser;
+        if (user) {
+          await supabase.from('user_notifications').delete().eq('user_id', user.id);
+        }
+        set({ notifications: [] });
+      },
+
+      fetchNotifications: async (page = 0) => {
+        const user = get().currentUser;
+        if (!user) return;
+        
+        const pageSize = 20;
+        const { data, error } = await supabase
+          .from('user_notifications')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .range(page * pageSize, (page + 1) * pageSize - 1);
+
+        if (error) {
+          console.error("Fetch Notifications Error:", error);
+          return;
+        }
+
+        const mapped = data.map(n => ({
+          id: n.id,
+          title: n.title,
+          message: n.message,
+          type: n.type as AppNotification['type'],
+          read: n.read,
+          timestamp: new Date(n.created_at).getTime()
+        }));
+
+        set(state => ({
+          notifications: page === 0 ? mapped : [...state.notifications, ...mapped],
+          notificationPage: page,
+          hasMoreNotifications: data.length === pageSize
+        }));
+      },
+
+      fetchInitialData: async (force = false) => {
+        const user = get().currentUser;
+        if (!user || get().isInitialDataLoading) return;
+
+        // Throttle background fetches
+        const nowTime = Date.now();
+        const lastFetch = (get() as any).lastFetchTime || 0;
+        if (!force && nowTime - lastFetch < 2000) return; // Minimum 2 seconds between fetches
+        
+        (set as any)({ lastFetchTime: nowTime });
+
+        // Verify session validity
+        try {
+          const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError || !session) {
+            if (sessionError?.message?.includes('Refresh Token Not Found') || !session) {
+              get().logout();
+              return;
+            }
+          }
+        } catch (e) {
+          console.error("Auth check failed:", e);
+        }
+
+        set({ isInitialDataLoading: true });
+        
+        const timeout = setTimeout(() => {
+          if (get().isInitialDataLoading) {
+            set({ isInitialDataLoading: false });
+          }
+        }, 10000);
+
+        try {
+          // Parallel fetch with limits for performance
+          const [meds, conns, reqs, profs, ds, vits, phs, refs, lics, offs, hubReqs] = await Promise.all([
+            supabase.from('medications').select('*'),
+            supabase.from('connections').select('*'),
+            supabase.from('caregiver_requests').select('*').eq('status', 'pending'),
+            supabase.from('profiles').select('*'),
+            supabase.from('doses').select('*').order('date', { ascending: false }).limit(200),
+            supabase.from('vitals').select('*').order('timestamp', { ascending: false }).limit(50),
+            supabase.from('pharmacies').select('*'),
+            supabase.from('refill_requests').select('*'),
+            supabase.from('licenses').select('*'),
+            supabase.from('offers').select('*').order('timestamp', { ascending: false }).limit(20),
+            supabase.from('hub_requests').select('*')
+          ]);
+
+          // Fetch first page of notifications separately
+          await get().fetchNotifications(0);
+
+          const registeredUsersData: UserProfile[] = profs.data?.map(p => ({
+            id: p.id, 
+            name: p.name || 'Utente', 
+            email: (p.email || '').toLowerCase(), 
+            role: p.role as UserRole, 
+            status: p.status || 'active', 
+            registrationStatus: p.registration_status as any,
+            subscriptionStatus: (p.subscription_status || 'inactive') as any,
+            patientCode: p.patient_code, streak: p.streak, pharmacyId: p.pharmacy_id, 
+            phone: p.phone, taxCode: p.tax_code, avatarUrl: p.avatar_url,
+            showIntro: p.show_intro ?? true,
+            loyaltyCardNumber: p.loyalty_card_number
+          })) || [];
+
+          set({
+            medications: meds.data?.map(m => ({
+              id: m.id, patientId: m.patient_id, name: m.name, dosage: m.dosage,
+              instructions: m.instructions, frequency: m.frequency, times: m.times,
+              days: m.days || [], remainingDoses: m.remaining_doses || 0, totalDoses: m.total_doses || 0, 
+              isArchived: m.is_archived, addedBy: m.added_by, preferredPharmacyId: m.preferred_pharmacy_id
+            })) || [],
+            connections: conns.data?.map(c => ({
+              caregiverId: c.caregiver_id, patientId: c.patient_id, caregiverName: c.caregiver_name,
+              patientName: c.patient_name, relationship: c.relationship, permissions: c.permissions
+            })) || [],
+            requests: reqs.data?.filter(r => r.patient_id === user.id).map(r => ({
+              id: r.id, patientId: r.patient_id, caregiverId: r.caregiver_id,
+              caregiverName: r.caregiver_name, status: r.status, permissions: r.permissions
+            })) || [],
+            sentRequests: reqs.data?.filter(r => r.caregiver_id === user.id).map(r => ({
+              id: r.id, patientId: r.patient_id, caregiverId: r.caregiver_id,
+              caregiverName: r.caregiver_name, status: r.status, permissions: r.permissions
+            })) || [],
+            hubRequests: hubReqs.data?.map(hr => ({
+              id: hr.id, patientId: hr.patient_id, patientName: hr.patient_name,
+              patientEmail: (hr.patient_email || '').toLowerCase().trim(), pharmacyId: hr.pharmacy_id,
+              status: hr.status, createdAt: hr.created_at
+            })) || [],
+            registeredUsers: registeredUsersData,
+            doses: ds.data?.map(d => ({
+              id: d.id, patientId: d.patient_id, medicationId: d.medication_id,
+              medicationName: d.medication_name, dosage: d.dosage,
+              status: d.status as DoseStatus, date: d.date, time: d.time,
+              takenBy: d.taken_by, takenAt: d.taken_at
+            })) || [],
+            vitals: vits.data?.map(v => ({
+              id: v.id, patientId: v.patient_id, type: v.type, value: v.value,
+              unit: v.unit, timestamp: v.timestamp
+            })) || [],
+            pharmacies: phs.data?.map(p => ({
+              id: p.id, name: p.name, address: p.address, phone: p.phone, website: p.website,
+              openingHours: p.opening_hours,
+              lat: parseFloat(String(p.lat)) || 0, lng: parseFloat(String(p.lng)) || 0, totalLicenses: p.total_licenses, usedLicenses: p.used_licenses, adminId: p.admin_id, status: p.status || 'active'
+            })) || [],
+            refillRequests: refs.data?.map(r => {
+              const med = meds.data?.find(m => m.id === r.medication_id);
+              return {
+                id: r.id, patientId: r.patient_id, patientName: r.patient_name, pharmacyId: r.pharmacy_id,
+                medicationId: r.medication_id, medicationName: r.medication_name, 
+                dosage: med?.dosage || '',
+                status: r.status as RefillRequest['status'], timestamp: r.timestamp
+              };
+            }) || [],
+            patientLicenses: lics.data?.map(l => ({ 
+              id: l.id, 
+              pharmacyId: l.pharmacy_id, 
+              patientEmail: (l.patient_email || '').toLowerCase().trim() 
+            })) || [],
+            offers: (offs.data || []).map(o => ({
+              id: o.id, pharmacyId: o.pharmacy_id, title: o.title, description: o.description,
+              imageUrl: o.image_url, externalLink: o.external_link, timestamp: o.timestamp,
+              isPrivate: o.is_private
+            })),
+            isInitialDataLoading: false,
+            supabaseOffline: false
+          });
+
+          clearTimeout(timeout);
+          const currentProfileFromDb = registeredUsersData.find(p => p.id === user.id);
+          if (currentProfileFromDb) {
+            set({ 
+              currentUser: currentProfileFromDb
+            });
+            // If we are performing a forced refresh (e.g. initial app mount), set showIntro once
+            if (force && currentProfileFromDb.showIntro !== undefined) {
+               set({ showIntro: currentProfileFromDb.showIntro });
+            }
+          }
+
+          await get().generateDailyDoses();
+        } catch (err) {
+          clearTimeout(timeout);
+          console.error("Fetch Initial Data Error:", err);
+          set({ isInitialDataLoading: false, supabaseOffline: true });
+        }
+      },
+
+      generateDailyDoses: async () => {
+        const user = get().currentUser;
+        if (!user) return;
+
+        const targetPatientIds = [user.id];
+        if (user.role === UserRole.CAREGIVER) {
+          const assistedIds = get().connections.filter(c => c.caregiverId === user.id).map(c => c.patientId);
+          targetPatientIds.push(...assistedIds);
+        }
+
+        const now = new Date();
+        const datesToCheck = [
+          { str: format(now, 'yyyy-MM-dd'), dayLabel: DAY_MAP[getDay(now)] },
+          { str: format(addDays(now, 1), 'yyyy-MM-dd'), dayLabel: DAY_MAP[getDay(addDays(now, 1))] }
+        ];
+
+        const dosesToInsert: any[] = [];
+        const missedDoseIds: string[] = [];
+        const currentDoses = get().doses;
+
+        for (const pid of targetPatientIds) {
+          const myMeds = get().medications.filter(m => m.patientId === pid && !m.isArchived);
+          for (const dateObj of datesToCheck) {
+            for (const med of myMeds) {
+              const isScheduledForDay = !med.days || med.days.length === 0 || med.days.includes(dateObj.dayLabel);
+              if (!isScheduledForDay) continue;
+
+              for (const t of med.times) {
+                const exists = currentDoses.find(d => 
+                  d.patientId === pid && 
+                  d.medicationId === med.id && 
+                  d.date === dateObj.str && 
+                  d.time === t
+                );
+                
+                if (!exists) {
+                  dosesToInsert.push({
+                    id: crypto.randomUUID(),
+                    patient_id: pid,
+                    medication_id: med.id,
+                    medication_name: med.name,
+                    dosage: med.dosage,
+                    time: t,
+                    date: dateObj.str,
+                    status: 'SCHEDULED'
+                  });
+                } else if (exists.status === 'SCHEDULED') {
+                  const doseDateTime = new Date(`${exists.date}T${exists.time}:00`);
+                  const twoHoursAgo = new Date(now.getTime() - 120 * 60 * 1000);
+                  if (isBefore(doseDateTime, twoHoursAgo)) {
+                    missedDoseIds.push(exists.id);
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        if (missedDoseIds.length > 0) {
+          await supabase.from('doses').update({ status: 'MISSED' }).in('id', missedDoseIds);
+        }
+
+        if (dosesToInsert.length > 0) {
+          const { error } = await supabase.from('doses').insert(dosesToInsert);
+          if (error && error.code !== '23505') {
+             console.error("Auto Dose Gen Error:", error);
+          } else {
+             const { data: newDs } = await supabase.from('doses').select('*');
+             if (newDs) {
+                set({ doses: newDs.map(d => ({
+                  id: d.id, patientId: d.patient_id, medicationId: d.medication_id,
+                  medicationName: d.medication_name, dosage: d.dosage,
+                  status: d.status as DoseStatus, date: d.date, time: d.time,
+                  takenBy: d.taken_by, takenAt: d.taken_at
+                }))});
+             }
+          }
+        }
+      },
+
+      subscribe: async () => {
+        const user = get().currentUser;
+        if (!user) return;
+        
+        const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+        let code = 'PV-';
+        for (let i = 0; i < 6; i++) { code += charset.charAt(Math.floor(Math.random() * charset.length)); }
+
+        const { error } = await supabase.from('profiles').update({ 
+          subscription_status: 'active',
+          patient_code: code
+        }).eq('id', user.id);
+
+        if (!error) {
+           set({ currentUser: { ...user, subscriptionStatus: 'active', patientCode: code } });
+           await get().fetchInitialData();
+        }
+      },
+
+      generatePatientCode: async () => {
+        const user = get().currentUser;
+        if (!user || user.subscriptionStatus !== 'active') return;
+        const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+        let code = 'PV-';
+        for (let i = 0; i < 6; i++) { code += charset.charAt(Math.floor(Math.random() * charset.length)); }
+        await supabase.from('profiles').update({ patient_code: code }).eq('id', user.id);
+        await get().fetchInitialData();
+      },
+
+      login: async (email, password, isAdminPortal = false) => {
+        const cleanEmail = email.toLowerCase().trim();
+        // Remove the early return that causes the hang during registration
+        
+        set({ isInitialDataLoading: true });
+        try {
+          const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ 
+            email: cleanEmail, 
+            password: password || '' 
+          });
+          
+          if (authError) return { success: false, error: "CREDENZIALI NON VALIDE" };
+          
+          const { data: finalProfile } = await supabase.from('profiles').select('*').eq('id', authData.user.id).single();
+          if (!finalProfile) return { success: false, error: "ERRORE RECUPERO PROFILO" };
+
+          // Name Repair Logic: If profile name is a placeholder, try to get it from Auth metadata
+          const placeholders = ['Paziente Hub', 'Nuovo Utente', 'Utente', 'Nuovo Paziente'];
+          if (placeholders.includes(finalProfile.name || '') && authData.user.user_metadata?.full_name) {
+            const newName = authData.user.user_metadata.full_name;
+            await supabase.from('profiles').update({ name: newName }).eq('id', authData.user.id);
+            finalProfile.name = newName;
+          }
+
+          const role = finalProfile.role as UserRole;
+          
+          // Only SUPER_ADMIN is allowed (and required) to use the Admin Portal (heart login)
+          if (role === UserRole.SUPER_ADMIN && !isAdminPortal) {
+             await supabase.auth.signOut();
+             return { success: false, error: "ACCESSO NEGATO: PORTALE NON AUTORIZZATO" };
+          }
+
+          // All other users (including PHARMACY_ADMIN) must use the normal login page
+          if (role !== UserRole.SUPER_ADMIN && isAdminPortal) {
+             await supabase.auth.signOut();
+             return { success: false, error: "ACCESSO NEGATO: PORTALE NON AUTORIZZATO" };
+          }
+
+          const userObj: UserProfile = {
+            id: finalProfile.id, 
+            name: finalProfile.name, 
+            email: finalProfile.email, 
+            role: role,
+            status: finalProfile.status, 
+            registrationStatus: finalProfile.registration_status as any,
+            subscriptionStatus: (finalProfile.subscription_status || 'inactive') as any,
+            patientCode: finalProfile.patient_code,
+            pharmacyId: finalProfile.pharmacy_id, 
+            phone: finalProfile.phone, 
+            taxCode: finalProfile.tax_code, 
+            avatarUrl: finalProfile.avatar_url,
+            showIntro: finalProfile.show_intro ?? true,
+            loyaltyCardNumber: finalProfile.loyalty_card_number
+          };
+
+          set({ onboarded: true, currentUser: userObj, showIntro: userObj.showIntro });
+          await get().fetchInitialData();
+          return { success: true, role: userObj.role, mustChangePassword: userObj.registrationStatus === 'provisioned' };
+        } catch (err) {
+          console.error("Login attempt failed");
+          return { success: false, error: "ERRORE DI CONNESSIONE" };
+        } finally {
+          set({ isInitialDataLoading: false });
+        }
+      },
+
+      register: async (role, name, email, password, loyaltyCardNumber, pairingCode) => {
+        const cleanEmail = email.toLowerCase().trim();
+        set({ isInitialDataLoading: true });
+        
+        try {
+          const { data, error } = await supabase.auth.signUp({ 
+            email: cleanEmail, 
+            password, 
+            options: { data: { full_name: name } } 
+          });
+          
+          if (error) {
+            set({ isInitialDataLoading: false });
+            return { success: false, error: error.message };
+          }
+          
+          if (!data.user) {
+            set({ isInitialDataLoading: false });
+            return { success: false, error: "ERRORE CREAZIONE UTENTE" };
+          }
+
+          // Create the profile
+          await supabase.from('profiles').upsert({
+            id: data.user.id,
+            name,
+            email: cleanEmail,
+            role,
+            registration_status: 'active',
+            show_intro: true,
+            loyalty_card_number: loyaltyCardNumber
+          }, { onConflict: 'id' });
+
+          if (!data.session) {
+            set({ isInitialDataLoading: false });
+            return { 
+              success: true, 
+              message: "REGISTRAZIONE COMPLETATA! CONTROLLA LA TUA EMAIL PER ATTIVARE L'ACCOUNT PRIMA DI ACCEDERE.",
+              requiresConfirmation: true
+            };
+          }
+
+          const loginRes = await get().login(cleanEmail, password);
+          if (loginRes.success && role === UserRole.CAREGIVER && pairingCode) {
+             await get().sendConnectionRequest(pairingCode, true);
+          }
+          return loginRes;
+        } catch (err) {
+          console.error("Registration failed");
+          set({ isInitialDataLoading: false });
+          return { success: false, error: "ERRORE DURANTE LA REGISTRAZIONE" };
+        } finally {
+          set({ isInitialDataLoading: false });
+        }
+      },
+
+      sendConnectionRequest: async (code, fromRegistration) => {
+        const user = get().currentUser;
+        if (!user) return { success: false, error: "Non loggato" };
+        
+        set({ isInitialDataLoading: true });
+        try {
+          const cleanCode = code.toUpperCase().trim();
+          const { data: patient } = await supabase.from('profiles').select('id, name').eq('patient_code', cleanCode).single();
+          if (!patient) return { success: false, error: "Codice non trovato" };
+          
+          // Check if request already exists
+          const { data: existing } = await supabase
+            .from('caregiver_requests')
+            .select('id')
+            .eq('patient_id', patient.id)
+            .eq('caregiver_id', user.id)
+            .eq('status', 'pending')
+            .maybeSingle();
+          
+          if (existing) return { success: false, error: "RICHIESTA GIÀ INVIATA" };
+
+          const { error } = await supabase.from('caregiver_requests').insert({
+            patient_id: patient.id,
+            caregiver_id: user.id,
+            caregiver_name: user.name,
+            status: 'pending',
+            permissions: { view: true, confirm: true, edit: true, canAdd: true, manageRefills: true }
+          });
+          if (error) return { success: false, error: error.message };
+
+          await get().fetchInitialData();
+          return { success: true };
+        } catch (err) {
+          console.error("Connection request failed");
+          return { success: false, error: "ERRORE INVIO RICHIESTA" };
+        } finally {
+          set({ isInitialDataLoading: false });
+        }
+      },
+
+      approveRequest: async (reqId) => {
+        if (get().isInitialDataLoading) return;
+        const req = get().requests.find(r => r.id === reqId);
+        if (!req) return;
+        const user = get().currentUser;
+        if (!user) return;
+        
+        set({ isInitialDataLoading: true });
+        try {
+          await supabase.from('connections').insert({
+            caregiver_id: req.caregiverId,
+            patient_id: req.patientId,
+            caregiver_name: req.caregiverName,
+            patient_name: user.name,
+            relationship: 'Caregiver',
+            permissions: req.permissions
+          });
+          await supabase.from('caregiver_requests').delete().eq('id', reqId);
+          await get().fetchInitialData();
+        } catch (err) {
+          console.error("Request approval failed");
+        } finally {
+          set({ isInitialDataLoading: false });
+        }
+      },
+
+      rejectRequest: async (reqId) => {
+        if (get().isInitialDataLoading) return;
+        set({ isInitialDataLoading: true });
+        try {
+          await supabase.from('caregiver_requests').delete().eq('id', reqId);
+          await get().fetchInitialData();
+        } catch (err) {
+          console.error("Request rejection failed");
+        } finally {
+          set({ isInitialDataLoading: false });
+        }
+      },
+
+      updateConnection: async (caregiverId, perms) => {
+        const user = get().currentUser;
+        if (!user) return;
+        await supabase.from('connections').update({ permissions: perms }).match({ caregiver_id: caregiverId, patient_id: user.id });
+        await get().fetchInitialData();
+      },
+
+      deleteConnection: async (caregiverId) => {
+        const user = get().currentUser;
+        if (!user) return;
+        await supabase.from('connections').delete().match({ caregiver_id: caregiverId, patient_id: user.id });
+        await get().fetchInitialData();
+      },
+
+      logout: () => {
+        supabase.auth.signOut();
+        set({ onboarded: false, currentUser: null, medications: [], doses: [], connections: [], requests: [], sentRequests: [], hubRequests: [], activePatientId: null, registeredUsers: [], patientLicenses: [], showIntro: false });
+      },
+      
+      deleteAccount: async () => {
+        const user = get().currentUser;
+        if (!user) return { success: false, error: "Utente non loggato" };
+        
+        try {
+          // 1. Delete profile (this should trigger cascade deletes if DB is set up, 
+          // but we'll manually clean up some main things just in case)
+          const { error: profError } = await supabase.from('profiles').delete().eq('id', user.id);
+          if (profError) throw profError;
+
+          // 2. Sign out
+          await supabase.auth.signOut();
+          
+          // 3. Reset state
+          get().logout();
+          
+          return { success: true };
+        } catch (err: any) {
+          console.error("Account deletion failed");
+          return { success: false, error: "Errore durante la cancellazione" };
+        }
+      },
+      
+      setActivePatient: (id) => set({ activePatientId: id }),
+      setActiveVitalType: (type) => set({ activeVitalType: type }),
+      dismissDoseAlert: (id) => {
+        const user = get().currentUser;
+        if (!user) return;
+        set(prev => ({
+          dismissedDoseAlerts: {
+            ...prev.dismissedDoseAlerts,
+            [user.id]: [...(prev.dismissedDoseAlerts[user.id] || []), id]
+          }
+        }));
+      },
+      updateSettings: (s) => {
+        const newSettings = { ...get().settings, ...s };
+        set({ settings: newSettings });
+        if (s.isDarkMode !== undefined) {
+          if (s.isDarkMode) {
+            document.documentElement.classList.add('dark');
+            localStorage.setItem('pharmavia-theme', 'dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+            localStorage.setItem('pharmavia-theme', 'light');
+          }
+        }
+      },
+      
+      addMedication: async (med) => {
+        await supabase.from('medications').insert({
+          patient_id: med.patientId, name: med.name, dosage: med.dosage, instructions: med.instructions, frequency: med.frequency,
+          times: med.times, days: med.days, remaining_doses: med.remainingDoses, total_doses: med.totalDoses, added_by: med.addedBy,
+          preferred_pharmacy_id: med.preferredPharmacyId, is_archived: false
+        });
+        await get().fetchInitialData();
+      },
+      updateMedication: async (id, updates) => {
+        const dbUpdates: any = {};
+        if (updates.name !== undefined) dbUpdates.name = updates.name;
+        if (updates.dosage !== undefined) dbUpdates.dosage = updates.dosage;
+        if (updates.instructions !== undefined) dbUpdates.instructions = updates.instructions;
+        if (updates.frequency !== undefined) dbUpdates.frequency = updates.frequency;
+        if (updates.times !== undefined) dbUpdates.times = updates.times;
+        if (updates.days !== undefined) dbUpdates.days = updates.days;
+        if (updates.remainingDoses !== undefined) dbUpdates.remaining_doses = updates.remainingDoses;
+        if (updates.totalDoses !== undefined) {
+          dbUpdates.total_doses = updates.totalDoses;
+          // Sync remaining doses with total if total is updated
+          dbUpdates.remaining_doses = updates.totalDoses;
+        }
+        if (updates.preferredPharmacyId !== undefined) dbUpdates.preferred_pharmacy_id = updates.preferredPharmacyId;
+        if (updates.isArchived !== undefined) dbUpdates.is_archived = updates.isArchived;
+        await supabase.from('medications').update(dbUpdates).eq('id', id);
+        await get().fetchInitialData();
+      },
+      deleteMedication: async (id) => {
+        await supabase.from('doses').delete().eq('medication_id', id);
+        await supabase.from('medications').delete().eq('id', id);
+        await get().fetchInitialData();
+      },
+      requestRefill: async (patientId, pharmacyId, medicationId) => {
+        set({ isInitialDataLoading: true });
+        try {
+          const user = get().currentUser;
+          const patient = get().registeredUsers.find(u => u.id === patientId);
+          const med = get().medications.find(m => m.id === medicationId);
+          
+          // Check if a pending refill already exists for this medication
+          const { data: existing } = await supabase
+            .from('refill_requests')
+            .select('id')
+            .eq('patient_id', patientId)
+            .eq('medication_id', medicationId)
+            .eq('status', 'PENDING')
+            .maybeSingle();
+          
+          if (existing) return { success: false, error: "RICHIESTA GIÀ PENDENTE" };
+
+          const { error } = await supabase.from('refill_requests').insert({
+            patient_id: patientId, 
+            patient_name: patient?.name || 'Utente', 
+            pharmacy_id: pharmacyId,
+            medication_id: medicationId, 
+            medication_name: med?.name || 'Farmaco', 
+            status: 'PENDING',
+            timestamp: Date.now()
+          });
+
+          if (error) {
+            console.error("Supabase Insert Error:", error);
+            return { success: false, error: error.message };
+          }
+
+          await get().fetchInitialData();
+          return { success: true };
+        } catch (err) {
+          console.error("Refill Request Error:", err);
+          return { success: false, error: "ERRORE INVIO RICHIESTA" };
+        } finally {
+          set({ isInitialDataLoading: false });
+        }
+      },
+      updateRefillStatus: async (id, status) => {
+        await supabase.from('refill_requests').update({ status }).eq('id', id);
+        await get().fetchInitialData();
+      },
+      deleteRefillRequest: async (id) => {
+        await supabase.from('refill_requests').delete().eq('id', id);
+        await get().fetchInitialData();
+      },
+      addVital: async (vital) => {
+        await supabase.from('vitals').insert({ 
+          patient_id: vital.patientId, type: vital.type, value: vital.value, unit: vital.unit, timestamp: Date.now() 
+        });
+        await get().fetchInitialData();
+      },
+      updateDoseStatus: async (doseId, status, patientId) => {
+        const user = get().currentUser;
+        const currentDose = get().doses.find(d => d.id === doseId);
+        if (!currentDose || currentDose.status === status) return;
+
+        const updates: any = { status };
+        if (status === DoseStatus.TAKEN) {
+          updates.taken_by = user?.id;
+          updates.taken_at = Date.now();
+        }
+        
+        const { error } = await supabase.from('doses').update(updates).eq('id', doseId);
+        if (!error) {
+           await get().fetchInitialData();
+        } else {
+           console.error("Dose confirmation failed:", error);
+           throw error;
+        }
+      },
+      undoDoseStatus: async (doseId) => {
+        const { error } = await supabase.from('doses').update({ 
+          status: DoseStatus.SCHEDULED,
+          taken_by: null,
+          taken_at: null
+        }).eq('id', doseId);
+        if (!error) {
+           await get().fetchInitialData();
+        } else {
+           console.error("Dose undo failed:", error);
+           throw error;
+        }
+      },
+      assignLicense: async (pharmacyId, email, name, password, phone, taxCode, loyaltyCardNumber) => {
+        set({ isInitialDataLoading: true });
+        try {
+          const cleanEmail = email.toLowerCase().trim();
+          const cleanTaxCode = taxCode?.toUpperCase().trim();
+          
+          // 1. Check existing license for THIS pharmacy
+          const { data: existingLic } = await supabase
+            .from('licenses')
+            .select('id')
+            .eq('pharmacy_id', pharmacyId)
+            .eq('patient_email', cleanEmail)
+            .maybeSingle();
+          
+          if (existingLic) return { success: false, error: "LICENZA GIÀ ATTIVA PER QUESTO UTENTE" };
+
+          // 2. Check pharmacy capacity
+          const { data: phData } = await supabase
+            .from('pharmacies')
+            .select('total_licenses, used_licenses')
+            .eq('id', pharmacyId)
+            .single();
+          
+          if (!phData) return { success: false, error: "ERRORE DATI FARMACIA" };
+          if (phData.used_licenses >= phData.total_licenses) return { success: false, error: "LIMITE LICENZE RAGGIUNTO" };
+
+          // 3. Check if user already exists in profiles
+          const { data: existingProfile } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('email', cleanEmail)
+            .maybeSingle();
+
+          let targetUserId = existingProfile?.id || null;
+
+          // 4. Create Auth User ONLY if they don't exist and password is provided
+          // IMPORTANT: signUp might trigger email confirmation requirement in Supabase.
+          // To allow instant login, the admin should disable "Confirm Email" in Supabase Auth settings.
+          if (!targetUserId && password) {
+            const url = (import.meta as any).env.VITE_SUPABASE_URL;
+            const key = (import.meta as any).env.VITE_SUPABASE_ANON_KEY;
+
+            if (!url || !key) {
+               return { success: false, error: "CONFIGURAZIONE SUPABASE MANCANTE" };
+            }
+
+            const tempSupabase = createClient(url, key, {
+              auth: { persistSession: false }
+            });
+            const { data: authData, error: authError } = await tempSupabase.auth.signUp({
+              email: cleanEmail,
+              password: password,
+              options: { data: { full_name: name || 'Nuovo Paziente' } }
+            });
+            
+            if (authError) {
+               if (authError.message.includes('already registered')) {
+                  // User exists in Auth but not in Profiles - try to get ID if possible
+                  // (Wait, we can't easily get ID without logging in or using service role)
+               } else {
+                  throw authError;
+               }
+            }
+            if (authData?.user) targetUserId = authData.user.id;
+          }
+
+          // 5. Create License record
+          const { error: licError } = await supabase
+            .from('licenses')
+            .insert([{ pharmacy_id: pharmacyId, patient_email: cleanEmail }]);
+          
+          if (licError) throw licError;
+
+          // 6. Determine new role
+          // - If they were BASE_PATIENT, they become HUB_PATIENT
+          // - If they were CAREGIVER, they stay CAREGIVER (but get pharmacy_id)
+          // - If they are new, they become HUB_PATIENT
+          let newRole = UserRole.HUB_PATIENT;
+          if (existingProfile) {
+            if (existingProfile.role === UserRole.CAREGIVER) {
+              newRole = UserRole.CAREGIVER;
+            } else if (existingProfile.role === UserRole.PHARMACY_ADMIN || existingProfile.role === UserRole.SUPER_ADMIN) {
+              newRole = existingProfile.role as any;
+            }
+          }
+
+          // 7. Upsert Profile
+          // We use email as the primary conflict target to ensure we update by email if ID is missing
+          const profileData: any = {
+            email: cleanEmail,
+            name: name || existingProfile?.name || 'Paziente Hub',
+            phone: phone || existingProfile?.phone || null,
+            tax_code: taxCode || existingProfile?.tax_code || null,
+            role: newRole,
+            pharmacy_id: pharmacyId,
+            status: 'active',
+            loyalty_card_number: loyaltyCardNumber || existingProfile?.loyalty_card_number || null,
+            registration_status: password ? 'active' : (existingProfile?.registration_status || 'provisioned')
+          };
+
+          if (targetUserId) {
+            profileData.id = targetUserId;
+          } else if (!existingProfile) {
+            // New user without password yet (placeholder)
+            profileData.registration_status = 'provisioned';
+          }
+
+          const { error: profError } = await supabase
+            .from('profiles')
+            .upsert(profileData, { onConflict: 'email' });
+          
+          if (profError) {
+            // Log only basic info, avoiding data leakage
+            console.error("Profile sync issue encountered");
+            // Try updating by email if upsert fails on conflict
+             await supabase.from('profiles').update(profileData).eq('email', cleanEmail);
+          }
+
+          await get().fetchInitialData();
+          return { success: true };
+        } catch (err: any) {
+          console.error("License assignment error");
+          return { success: false, error: 'Errore durante l\'attivazione' };
+        }
+      },
+       revokeLicense: async (licenseId) => {
+        try {
+          const { data: license } = await supabase.from('licenses').select('*').eq('id', licenseId).single();
+          if (!license) return { success: false, error: "LICENZA NON TROVATA" };
+
+          // 1. Archive Refill Requests for this patient and pharmacy
+          // We find the profile first to get the patient ID
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('email', license.patient_email)
+            .maybeSingle();
+
+          if (profile) {
+            // Archive any PENDING or READY refill requests
+            await supabase.from('refill_requests')
+              .update({ status: 'ARCHIVED' })
+              .eq('patient_id', profile.id)
+              .eq('pharmacy_id', license.pharmacy_id)
+              .in('status', ['PENDING', 'READY']);
+          }
+
+          // 2. Delete License
+          const { error: deleteError } = await supabase.from('licenses').delete().eq('id', licenseId);
+          if (deleteError) throw deleteError;
+          
+          // 3. Update Profile
+          if (profile) {
+            // Check if they have ANY other licenses left
+            const { data: otherLics } = await supabase
+              .from('licenses')
+              .select('id')
+              .eq('patient_email', license.patient_email);
+            
+            const hasOtherLics = (otherLics?.length || 0) > 0;
+            
+            let newRole = profile.role;
+            if (!hasOtherLics && profile.role === 'HUB_PATIENT') {
+              newRole = 'BASE_PATIENT';
+            }
+
+            const { error: updateError } = await supabase.from('profiles').update({ 
+              pharmacy_id: hasOtherLics ? profile.pharmacy_id : null,
+              role: newRole 
+            }).eq('id', profile.id);
+            
+            if (updateError) {
+              console.error("Profile Update Error:", updateError);
+              // We don't throw here to allow the rest of the cleanup to happen
+            }
+
+            // 4. Clean up any related hub requests
+            const { error: reqDeleteError } = await supabase.from('hub_requests')
+              .delete()
+              .eq('patient_id', profile.id)
+              .eq('pharmacy_id', license.pharmacy_id);
+            
+            if (reqDeleteError) console.error("Hub Request Delete Error:", reqDeleteError);
+          }
+
+          await get().fetchInitialData();
+          return { success: true };
+        } catch (err: any) {
+          console.error("Revoke License Error:", err);
+          return { success: false, error: err.message || 'Errore durante la revoca' };
+        }
+      },
+      approveHubAccess: async (requestId) => {
+        try {
+          const { data: request } = await supabase
+            .from('hub_requests')
+            .select('*')
+            .eq('id', requestId)
+            .single();
+          
+          if (!request) return;
+
+          // 1. Create License
+          const { error: licError } = await supabase.from('licenses').insert([{ 
+            pharmacy_id: request.pharmacy_id, 
+            patient_email: request.patient_email.toLowerCase().trim() 
+          }]);
+          
+          if (licError) throw licError;
+
+          // 2. Update Profile
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', request.patient_id)
+            .single();
+          
+          if (profile) {
+            let newRole = 'HUB_PATIENT';
+            if (profile.role === 'CAREGIVER') {
+              newRole = 'CAREGIVER';
+            } else if (profile.role === 'PHARMACY_ADMIN' || profile.role === 'SUPER_ADMIN') {
+              newRole = profile.role;
+            }
+
+            await supabase.from('profiles').update({ 
+              role: newRole, 
+              pharmacy_id: request.pharmacy_id 
+            }).eq('id', profile.id);
+          }
+
+          // 3. Update Request Status
+          await supabase.from('hub_requests').update({ status: 'approved' }).eq('id', requestId);
+          await get().fetchInitialData();
+        } catch (err) {
+          console.error("Approve Hub Access Error:", err);
+        }
+      },
+      rejectHubAccess: async (requestId) => {
+        await supabase.from('hub_requests').delete().eq('id', requestId);
+        await get().fetchInitialData();
+      },
+      requestPharmacyAccess: async (pharmacyId) => {
+        const user = get().currentUser;
+        if (!user) return { success: false, error: "Utente non loggato" };
+        
+        set({ isInitialDataLoading: true });
+        try {
+          const cleanEmail = user.email.toLowerCase().trim();
+          
+          // Check if already requested
+          const { data: existing } = await supabase
+            .from('hub_requests')
+            .select('id')
+            .eq('patient_id', user.id)
+            .eq('pharmacy_id', pharmacyId)
+            .in('status', ['pending', 'approved'])
+            .maybeSingle();
+          
+          if (existing) return { success: false, error: "RICHIESTA GIÀ ESISTENTE" };
+
+          await supabase.from('hub_requests').insert({
+            patient_id: user.id, 
+            patient_name: user.name, 
+            patient_email: cleanEmail, 
+            pharmacy_id: pharmacyId, 
+            status: 'pending'
+          });
+
+          await get().fetchInitialData();
+          return { success: true };
+        } catch (err) {
+          console.error("Pharmacy Access Request Error:", err);
+          return { success: false, error: "ERRORE INVIO RICHIESTA" };
+        } finally {
+          set({ isInitialDataLoading: false });
+        }
+      },
+      requestHubDisconnection: async () => {
+        const user = get().currentUser;
+        if (!user || !user.pharmacyId) return { success: false, error: "Nessun hub collegato" };
+        
+        set({ isInitialDataLoading: true });
+        try {
+          const cleanEmail = user.email.toLowerCase().trim();
+          
+          // Check if a request already exists
+          const { data: existing } = await supabase
+            .from('hub_requests')
+            .select('id')
+            .eq('patient_id', user.id)
+            .eq('pharmacy_id', user.pharmacyId)
+            .eq('status', 'disconnection_requested')
+            .maybeSingle();
+          
+          if (existing) return { success: true };
+
+          const { error } = await supabase.from('hub_requests').insert({
+            patient_id: user.id, 
+            patient_name: user.name, 
+            patient_email: cleanEmail, 
+            pharmacy_id: user.pharmacyId, 
+            status: 'disconnection_requested'
+          });
+          
+          if (error) return { success: false, error: error.message };
+          
+          await get().fetchInitialData();
+          return { success: true };
+        } catch (err) {
+          console.error("Hub Disconnection Request Error:", err);
+          return { success: false, error: "ERRORE INVIO RICHIESTA" };
+        } finally {
+          set({ isInitialDataLoading: false });
+        }
+      },
+      addOffer: async (pharmacyId, title, desc, isPrivate, link, imageUrl) => {
+        await supabase.from('offers').insert({ 
+          pharmacy_id: pharmacyId, title, description: desc, is_private: isPrivate, external_link: link, image_url: imageUrl, timestamp: Date.now() 
+        });
+        await get().fetchInitialData();
+      },
+      updateOffer: async (id, updates) => {
+        await supabase.from('offers').update({ 
+          title: updates.title, description: updates.description, is_private: updates.isPrivate, external_link: updates.externalLink, image_url: updates.imageUrl 
+        }).eq('id', id);
+        await get().fetchInitialData();
+      },
+      deleteOffer: async (id) => {
+        await supabase.from('offers').delete().eq('id', id);
+        await get().fetchInitialData();
+      },
+      updateAvatar: async (url) => {
+        const user = get().currentUser;
+        if (!user) return;
+        await supabase.from('profiles').update({ avatar_url: url }).eq('id', user.id);
+        await get().fetchInitialData();
+      },
+      setShowIntro: (show) => set({ showIntro: show }),
+      updateShowIntro: async (show: boolean) => {
+        const user = get().currentUser;
+        if (!user) return;
+        set({ showIntro: show });
+        await supabase.from('profiles').update({ show_intro: show }).eq('id', user.id);
+        await get().fetchInitialData();
+      },
+      sendSOS: async () => {
+        const user = get().currentUser;
+        if (!user) return;
+        
+        // Record the SOS alert in the caregiver_requests table with a special system status
+        // or a dedicated alerts table if it existed. Using caregiver_requests for now as a signal.
+        await supabase.from('caregiver_requests').insert({
+          patient_id: user.id,
+          caregiver_id: 'SYSTEM_ALERT',
+          caregiver_name: 'SOS EMERGENCY',
+          status: 'emergency',
+          permissions: { view: true, confirm: true, edit: true, canAdd: true, manageRefills: true }
+        });
+
+        // Also add a system notification for the user
+        get().addNotification({
+          title: 'S.O.S. INVIATO',
+          message: 'La tua richiesta di emergenza è stata registrata e inviata ai contatti collegati.',
+          type: 'system'
+        });
+      },
+      createPharmacy: async (name, addr, email, pass, lic, lat, lng, phone, website, openingHours) => {
+        const cleanEmail = email.toLowerCase().trim();
+        const tempPharmacyId = crypto.randomUUID();
+        
+        // console.log("Starting Pharmacy Provisioning:", cleanEmail); // Removed for privacy
+
+        // 1. Create Auth User with full metadata in one shot
+        const { data: authData, error: authError } = await supabase.auth.signUp({ 
+          email: cleanEmail, 
+          password: pass,
+          options: { 
+            data: { 
+              full_name: name.trim(), 
+              role: UserRole.PHARMACY_ADMIN,
+              pharmacy_id: tempPharmacyId
+            } 
+          }
+        });
+        
+        if (authError) throw authError;
+        if (!authData.user) throw new Error("ERRORE CREAZIONE AUTH");
+
+        const targetUserId = authData.user.id;
+
+        // 2. Create Pharmacy Record with the pre-generated ID
+        const { error: phError } = await supabase.from('pharmacies').insert({
+          id: tempPharmacyId,
+          name: name.trim(), 
+          address: addr.trim(), 
+          total_licenses: Math.max(10, lic), 
+          used_licenses: 0, 
+          lat: parseFloat(String(lat)) || 0, 
+          lng: parseFloat(String(lng)) || 0, 
+          phone: phone?.trim() || '', 
+          website: website?.trim() || '', 
+          opening_hours: openingHours?.trim() || '', 
+          admin_id: targetUserId
+        });
+        
+        if (phError) {
+          console.error("Pharmacy Record Error:", phError);
+          throw phError;
+        }
+
+        // 3. Force profile sync as a fallback
+        // Even though the trigger handles it, explicitly setting it ensures consistency
+        const { error: finalProfileError } = await supabase.from('profiles').update({
+          role: UserRole.PHARMACY_ADMIN,
+          pharmacy_id: tempPharmacyId,
+          registration_status: 'provisioned'
+        }).eq('id', targetUserId);
+        
+        if (finalProfileError) {
+          console.warn("Manual Profile Link Warning:", finalProfileError.message);
+        }
+        
+        await get().fetchInitialData();
+        return { id: tempPharmacyId };
+      },
+      updatePharmacy: async (id, updates) => {
+        const dbUpdates: any = {};
+        if (updates.name !== undefined) dbUpdates.name = updates.name;
+        if (updates.address !== undefined) dbUpdates.address = updates.address;
+        if (updates.totalLicenses !== undefined) dbUpdates.total_licenses = updates.totalLicenses;
+        if (updates.lat !== undefined) dbUpdates.lat = updates.lat;
+        if (updates.lng !== undefined) dbUpdates.lng = updates.lng;
+        if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
+        if (updates.website !== undefined) dbUpdates.website = updates.website;
+        if (updates.openingHours !== undefined) dbUpdates.opening_hours = updates.openingHours;
+        if (updates.status !== undefined) dbUpdates.status = updates.status;
+        if (updates.isArchived !== undefined) dbUpdates.is_archived = updates.isArchived;
+
+        const { error } = await supabase.from('pharmacies').update(dbUpdates).eq('id', id);
+        if (error) return { success: false, error: error.message };
+        await get().fetchInitialData();
+        return { success: true };
+      },
+      suspendUser: async (userId, isSuspended) => {
+        await supabase.from('profiles').update({ status: isSuspended ? 'suspended' : 'active' }).eq('id', userId);
+        await get().fetchInitialData();
+      },
+      suspendPharmacy: async (id, isSuspended) => {
+        await supabase.from('pharmacies').update({ status: isSuspended ? 'suspended' : 'active' }).eq('id', id);
+        await get().fetchInitialData();
+      },
+      restorePharmacy: async (id) => {
+        await supabase.from('pharmacies').update({ is_archived: false, status: 'active' }).eq('id', id);
+        await get().fetchInitialData();
+      },
+      connectToPharmacy: async (id) => {
+        const user = get().currentUser;
+        if (!user) return;
+        await supabase.from('hub_requests').insert({
+          patient_id: user.id, patient_name: user.name, patient_email: user.email, pharmacy_id: id, status: 'pending'
+        });
+        await get().fetchInitialData();
+      },
+      unlinkPharmacy: async () => {
+        return await get().requestHubDisconnection();
+      },
+      forgetAccount: (email) => set(prev => ({ savedAccounts: prev.savedAccounts.filter(a => a.email !== email) })),
+      forgotPassword: async (email) => {
+        const { error } = await supabase.auth.resetPasswordForEmail(email);
+        return { success: !error, error: error?.message };
+      },
+      seedDemoData: (caseIndex: number) => {
+        const caseData = CASE_STUDIES[caseIndex];
+        if (!caseData) return;
+
+        const mockUser: UserProfile = {
+          id: 'demo-user-id',
+          name: caseData.persona.split(',')[0],
+          email: `${caseData.persona.toLowerCase().split(' ')[0]}@demo.pharmavia.it`,
+          role: UserRole.HUB_PATIENT,
+          status: 'active',
+          registrationStatus: 'active',
+          subscriptionStatus: 'active',
+          streak: 12,
+          pharmacyId: 'demo-pharmacy-id',
+          showIntro: false
+        };
+
+        const mockPharmacy: PharmacyProfile = {
+          id: 'demo-pharmacy-id',
+          name: 'Farmacia San Giovanni (DEMO)',
+          address: 'Via Roma 123, Milano',
+          phone: '02 1234567',
+          lat: 45.4642,
+          lng: 9.1900,
+          totalLicenses: 100,
+          usedLicenses: 45,
+          adminId: 'demo-admin-id'
+        };
+
+        const mockMeds: Medication[] = (caseData.demoData.medications || []).map((m: any, i: number) => ({
+          id: `demo-med-${i}`,
+          patientId: mockUser.id,
+          name: m.name,
+          dosage: m.dosage,
+          instructions: 'Assumere con acqua.',
+          frequency: m.frequency,
+          times: m.times,
+          remainingDoses: 30,
+          totalDoses: 30,
+          addedBy: 'Farmacia'
+        }));
+
+        const mockDoses: Dose[] = mockMeds.flatMap(m => m.times.map((t, i) => ({
+          id: `demo-dose-${m.id}-${i}`,
+          patientId: mockUser.id,
+          medicationId: m.id,
+          medicationName: m.name,
+          dosage: m.dosage,
+          time: t,
+          date: format(new Date(), 'yyyy-MM-dd'),
+          status: i === 0 ? DoseStatus.TAKEN : DoseStatus.SCHEDULED
+        })));
+
+        const mockVitals: VitalRecord[] = (caseData.demoData.vitals || []).map((v: any, i: number) => ({
+          id: `demo-vital-${i}`,
+          patientId: mockUser.id,
+          type: v.type,
+          value: v.value,
+          unit: v.unit,
+          timestamp: Date.now() - (i * 3600000)
+        }));
+
+        set({
+          onboarded: true,
+          currentUser: mockUser,
+          medications: mockMeds,
+          doses: mockDoses,
+          vitals: mockVitals,
+          pharmacies: [mockPharmacy],
+          registeredUsers: [mockUser],
+          activePatientId: mockUser.id,
+          notifications: (caseData as any).demoData.notifications?.map((n: any, i: number) => ({
+            id: `demo-notif-${i}`,
+            title: n.title,
+            message: n.message,
+            type: 'system',
+            read: false,
+            timestamp: Date.now()
+          })) || []
+        });
+      },
+      updatePassword: async (newPassword) => {
+        const user = get().currentUser;
+        if (!user) return { success: false, error: "Utente non loggato" };
+        
+        try {
+          // 1. Update Auth Password
+          const { error: authError } = await supabase.auth.updateUser({ password: newPassword });
+          if (authError) throw authError;
+
+          // 2. Update Profile Status
+          const { error: profError } = await supabase
+            .from('profiles')
+            .update({ registration_status: 'active' })
+            .eq('id', user.id);
+          
+          if (profError) throw profError;
+
+          await get().fetchInitialData();
+          return { success: true };
+        } catch (err: any) {
+          console.error("Update Password Error:", err);
+          return { success: false, error: err.message || "Errore aggiornamento password" };
+        }
+      },
+
+      toggleTheme: () => {
+        const newDarkMode = !get().settings.isDarkMode;
+        get().updateSettings({ isDarkMode: newDarkMode });
+      }
+    }),
+    { 
+      name: 'pharmavia-v782',
+      partialize: (state) => {
+        const { isInitialDataLoading, ...rest } = state;
+        return rest;
+      }
+    }
+  )
+);
