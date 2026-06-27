@@ -1,53 +1,43 @@
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-// Get these from your Supabase Dashboard -> Project Settings -> API
 const rawUrl = (import.meta as any).env.VITE_SUPABASE_URL;
 const rawKey = (import.meta as any).env.VITE_SUPABASE_ANON_KEY;
 
-// Only use valid non-empty strings
-const supabaseUrl = typeof rawUrl === 'string' && rawUrl.trim() !== '' ? rawUrl : null;
-const supabaseKey = typeof rawKey === 'string' && rawKey.trim() !== '' ? rawKey : null;
+// Trim both for null-check AND store the trimmed value so whitespace from Vercel env vars doesn't corrupt the URL
+const supabaseUrl = typeof rawUrl === 'string' && rawUrl.trim() !== '' ? rawUrl.trim() : null;
+const supabaseKey = typeof rawKey === 'string' && rawKey.trim() !== '' ? rawKey.trim() : null;
 
 let supabaseInstance: SupabaseClient | null = null;
-let supabaseNonPersistentInstance: SupabaseClient | null = null;
 
 export const getSupabase = (): SupabaseClient => {
   if (supabaseInstance) return supabaseInstance;
-
   if (!supabaseUrl || !supabaseKey) {
-    throw new Error('Supabase configuration missing. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment.');
+    throw new Error('Database non configurato. Aggiungi VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nelle variabili ambiente Vercel.');
   }
-
   supabaseInstance = createClient(supabaseUrl, supabaseKey);
   return supabaseInstance;
 };
 
-// Get a Supabase client without persistent session (useful for signup/temporary operations)
-export const getSupabaseNonPersistent = (): SupabaseClient => {
-  if (supabaseNonPersistentInstance) return supabaseNonPersistentInstance;
-
+export const supabase: SupabaseClient = (() => {
   if (!supabaseUrl || !supabaseKey) {
-    throw new Error('Supabase configuration missing. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment.');
-  }
-
-  supabaseNonPersistentInstance = createClient(supabaseUrl, supabaseKey, {
-    auth: { persistSession: false }
-  });
-  return supabaseNonPersistentInstance;
-};
-
-// For backward compatibility while we refactor usage
-export const supabase = (function() {
-  if (!supabaseUrl || !supabaseKey) {
-    console.warn('Supabase client initialized with missing credentials. Application may have limited functionality.');
-    return null as any;
+    // Return a proxy that throws a user-friendly error on any call
+    const missingMsg = 'Database non configurato. Verifica le variabili ambiente su Vercel (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY) e ridistribuisci.';
+    const handler: ProxyHandler<object> = {
+      get: (_t, prop) => {
+        if (prop === 'then') return undefined; // prevent Promise auto-resolution
+        return new Proxy(() => {}, {
+          apply: () => { throw new Error(missingMsg); },
+          get: (_t2, _p2) => new Proxy(() => {}, handler as any)
+        });
+      }
+    };
+    return new Proxy({}, handler) as any;
   }
   try {
     return createClient(supabaseUrl, supabaseKey);
   } catch (e) {
     console.error('Failed to initialize Supabase client:', e);
-    return null as any;
+    throw e;
   }
 })();
-

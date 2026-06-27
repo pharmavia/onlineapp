@@ -697,45 +697,40 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             }
           }
 
-          const { data, error } = await supabase.auth.signUp({ 
-            email: cleanEmail, 
-            password, 
-            options: { data: { full_name: name } } 
+          const { data, error } = await supabase.auth.signUp({
+            email: cleanEmail,
+            password,
+            options: { data: { name, full_name: name, role } }
           });
-          
+
           if (error) {
             return { success: false, error: error.message };
           }
-          
+
           if (!data.user) {
             return { success: false, error: "ERRORE CREAZIONE UTENTE" };
           }
 
-          // Create the profile and check for errors
-          const { error: profileError } = await supabase.from('profiles').upsert({
-            id: data.user.id,
-            name,
-            email: cleanEmail,
-            role,
-            registration_status: 'active',
-            show_intro: true,
-            loyalty_card_number: loyaltyCardNumber
-          }, { onConflict: 'id' });
-          
-          if (profileError) {
-            return { success: false, error: profileError.message || "ERRORE CREAZIONE PROFILO" };
-          }
-
-          // If no session, email confirmation is required
+          // If no session, email confirmation is required.
+          // The DB trigger already created the profile from signup metadata.
           if (!data.session) {
-            return { 
-              success: true, 
+            return {
+              success: true,
               message: "REGISTRAZIONE COMPLETATA! CONTROLLA LA TUA EMAIL PER ATTIVARE L'ACCOUNT PRIMA DI ACCEDERE.",
               requiresConfirmation: true
             };
           }
 
-          // Session exists: auto-login and handle caregiver pairing
+          // Session exists: update profile with fields the trigger doesn't set
+          await supabase.from('profiles').update({
+            name,
+            role,
+            registration_status: 'active',
+            show_intro: true,
+            loyalty_card_number: loyaltyCardNumber || null
+          }).eq('id', data.user.id);
+
+          // Auto-login and handle caregiver pairing
           const loginRes = await get().login(cleanEmail, password);
           if (loginRes.success && role === UserRole.CAREGIVER && pairingCode) {
              await get().sendConnectionRequest(pairingCode, true);

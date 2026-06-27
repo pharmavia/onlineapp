@@ -231,13 +231,15 @@ CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
-  INSERT INTO public.profiles (id, email, name, role, status)
+  INSERT INTO public.profiles (id, email, name, role, status, registration_status, show_intro)
   VALUES (
     NEW.id,
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'name', NEW.email),
+    COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name', NEW.email),
     COALESCE(NEW.raw_user_meta_data->>'role', 'BASE_PATIENT'),
-    'active'
+    'active',
+    'active',
+    true
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
