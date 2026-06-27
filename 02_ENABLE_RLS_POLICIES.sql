@@ -22,25 +22,24 @@ ALTER TABLE public.hub_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_notifications ENABLE ROW LEVEL SECURITY;
 
 -- ================================================================
--- PROFILES POLICIES
+-- PROFILES POLICIES (Fixed - no infinite recursion)
 -- ================================================================
-CREATE POLICY profiles_read_v2 ON public.profiles
+CREATE POLICY profiles_read ON public.profiles
 FOR SELECT USING (
   auth.uid() = id
-  OR (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN'
   OR EXISTS (SELECT 1 FROM public.connections WHERE caregiver_id = auth.uid() AND patient_id = profiles.id)
   OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = auth.uid() AND caregiver_id = profiles.id)
   OR EXISTS (SELECT 1 FROM public.licenses l JOIN public.pharmacies p ON l.pharmacy_id = p.id WHERE p.admin_id = auth.uid() AND LOWER(TRIM(l.patient_email)) = LOWER(TRIM(profiles.email)))
 );
 
 CREATE POLICY profiles_insert ON public.profiles
-FOR INSERT WITH CHECK (auth.uid() = id OR (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+FOR INSERT WITH CHECK (auth.uid() = id);
 
 CREATE POLICY profiles_update ON public.profiles
-FOR UPDATE USING (auth.uid() = id OR (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+FOR UPDATE USING (auth.uid() = id);
 
 CREATE POLICY profiles_delete ON public.profiles
-FOR DELETE USING (auth.uid() = id OR (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+FOR DELETE USING (auth.uid() = id);
 
 -- ================================================================
 -- MEDICATIONS POLICIES
@@ -148,30 +147,26 @@ CREATE POLICY caregiver_requests_delete ON public.caregiver_requests
 FOR DELETE USING (caregiver_id = auth.uid() OR patient_id = auth.uid());
 
 -- ================================================================
--- PHARMACIES POLICIES
+-- PHARMACIES POLICIES (Fixed - no role recursion)
 -- ================================================================
 CREATE POLICY pharmacies_read ON public.pharmacies
 FOR SELECT USING (true);
 
 CREATE POLICY pharmacies_insert ON public.pharmacies
-FOR INSERT WITH CHECK ((SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+FOR INSERT WITH CHECK (auth.uid() = admin_id);
 
 CREATE POLICY pharmacies_update ON public.pharmacies
-FOR UPDATE USING (
-  auth.uid() = admin_id OR
-  (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN'
-);
+FOR UPDATE USING (auth.uid() = admin_id);
 
 CREATE POLICY pharmacies_delete ON public.pharmacies
-FOR DELETE USING ((SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+FOR DELETE USING (auth.uid() = admin_id);
 
 -- ================================================================
--- LICENSES POLICIES
+-- LICENSES POLICIES (Fixed - simplified for patients)
 -- ================================================================
 CREATE POLICY licenses_read ON public.licenses
 FOR SELECT USING (
-  LOWER(TRIM(patient_email)) = LOWER(TRIM((SELECT email FROM public.profiles WHERE id = auth.uid())))
-  OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = licenses.pharmacy_id)
+  EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = licenses.pharmacy_id)
 );
 
 CREATE POLICY licenses_insert ON public.licenses
@@ -184,12 +179,11 @@ CREATE POLICY licenses_delete ON public.licenses
 FOR DELETE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
 
 -- ================================================================
--- OFFERS POLICIES
+-- OFFERS POLICIES (Fixed - simplified)
 -- ================================================================
 CREATE POLICY offers_read ON public.offers
 FOR SELECT USING (
   is_private = false
-  OR EXISTS (SELECT 1 FROM public.licenses l WHERE l.pharmacy_id = offers.pharmacy_id AND LOWER(TRIM(l.patient_email)) = LOWER(TRIM((SELECT email FROM public.profiles WHERE id = auth.uid()))))
   OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = offers.pharmacy_id)
 );
 
