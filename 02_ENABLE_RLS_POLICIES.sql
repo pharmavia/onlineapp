@@ -1,0 +1,269 @@
+-- ================================================================
+-- PHARMAVIA DATABASE SETUP - SCRIPT 2 of 3
+-- ENABLE ROW-LEVEL SECURITY AND CREATE POLICIES
+-- ================================================================
+-- Run this SECOND in Supabase SQL Editor (after 01_CREATE_TABLES.sql)
+-- ================================================================
+
+-- ================================================================
+-- ENABLE RLS ON ALL TABLES
+-- ================================================================
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.medications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.doses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vitals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.connections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.caregiver_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pharmacies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.licenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.offers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.refill_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hub_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_notifications ENABLE ROW LEVEL SECURITY;
+
+-- ================================================================
+-- PROFILES POLICIES
+-- ================================================================
+CREATE POLICY profiles_read_v2 ON public.profiles
+FOR SELECT USING (
+  auth.uid() = id
+  OR (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN'
+  OR EXISTS (SELECT 1 FROM public.connections WHERE caregiver_id = auth.uid() AND patient_id = profiles.id)
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = auth.uid() AND caregiver_id = profiles.id)
+  OR EXISTS (SELECT 1 FROM public.licenses l JOIN public.pharmacies p ON l.pharmacy_id = p.id WHERE p.admin_id = auth.uid() AND LOWER(TRIM(l.patient_email)) = LOWER(TRIM(profiles.email)))
+);
+
+CREATE POLICY profiles_insert ON public.profiles
+FOR INSERT WITH CHECK (auth.uid() = id OR (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+
+CREATE POLICY profiles_update ON public.profiles
+FOR UPDATE USING (auth.uid() = id OR (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+
+CREATE POLICY profiles_delete ON public.profiles
+FOR DELETE USING (auth.uid() = id OR (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+
+-- ================================================================
+-- MEDICATIONS POLICIES
+-- ================================================================
+CREATE POLICY medications_read ON public.medications
+FOR SELECT USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = medications.patient_id AND caregiver_id = auth.uid() AND (permissions->>'view')::boolean = true)
+);
+
+CREATE POLICY medications_insert ON public.medications
+FOR INSERT WITH CHECK (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = medications.patient_id AND caregiver_id = auth.uid() AND (permissions->>'canAdd')::boolean = true)
+);
+
+CREATE POLICY medications_update ON public.medications
+FOR UPDATE USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = medications.patient_id AND caregiver_id = auth.uid() AND (permissions->>'edit')::boolean = true)
+);
+
+CREATE POLICY medications_delete ON public.medications
+FOR DELETE USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = medications.patient_id AND caregiver_id = auth.uid() AND (permissions->>'edit')::boolean = true)
+);
+
+-- ================================================================
+-- DOSES POLICIES
+-- ================================================================
+CREATE POLICY doses_read ON public.doses
+FOR SELECT USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid() AND (permissions->>'view')::boolean = true)
+);
+
+CREATE POLICY doses_insert ON public.doses
+FOR INSERT WITH CHECK (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid())
+);
+
+CREATE POLICY doses_update ON public.doses
+FOR UPDATE USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid() AND (permissions->>'confirm')::boolean = true)
+);
+
+CREATE POLICY doses_delete ON public.doses
+FOR DELETE USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid())
+);
+
+-- ================================================================
+-- VITALS POLICIES
+-- ================================================================
+CREATE POLICY vitals_read ON public.vitals
+FOR SELECT USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = vitals.patient_id AND caregiver_id = auth.uid() AND (permissions->>'view')::boolean = true)
+);
+
+CREATE POLICY vitals_insert ON public.vitals
+FOR INSERT WITH CHECK (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = vitals.patient_id AND caregiver_id = auth.uid())
+);
+
+CREATE POLICY vitals_update ON public.vitals
+FOR UPDATE USING (patient_id = auth.uid());
+
+CREATE POLICY vitals_delete ON public.vitals
+FOR DELETE USING (patient_id = auth.uid());
+
+-- ================================================================
+-- CONNECTIONS POLICIES
+-- ================================================================
+CREATE POLICY connections_read ON public.connections
+FOR SELECT USING (caregiver_id = auth.uid() OR patient_id = auth.uid());
+
+CREATE POLICY connections_insert ON public.connections
+FOR INSERT WITH CHECK (caregiver_id = auth.uid() OR patient_id = auth.uid());
+
+CREATE POLICY connections_update ON public.connections
+FOR UPDATE USING (patient_id = auth.uid());
+
+CREATE POLICY connections_delete ON public.connections
+FOR DELETE USING (caregiver_id = auth.uid() OR patient_id = auth.uid());
+
+-- ================================================================
+-- CAREGIVER_REQUESTS POLICIES
+-- ================================================================
+CREATE POLICY caregiver_requests_read ON public.caregiver_requests
+FOR SELECT USING (caregiver_id = auth.uid() OR patient_id = auth.uid());
+
+CREATE POLICY caregiver_requests_insert ON public.caregiver_requests
+FOR INSERT WITH CHECK (caregiver_id = auth.uid());
+
+CREATE POLICY caregiver_requests_update ON public.caregiver_requests
+FOR UPDATE USING (patient_id = auth.uid());
+
+CREATE POLICY caregiver_requests_delete ON public.caregiver_requests
+FOR DELETE USING (caregiver_id = auth.uid() OR patient_id = auth.uid());
+
+-- ================================================================
+-- PHARMACIES POLICIES
+-- ================================================================
+CREATE POLICY pharmacies_read ON public.pharmacies
+FOR SELECT USING (true);
+
+CREATE POLICY pharmacies_insert ON public.pharmacies
+FOR INSERT WITH CHECK ((SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+
+CREATE POLICY pharmacies_update ON public.pharmacies
+FOR UPDATE USING (
+  auth.uid() = admin_id OR
+  (SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN'
+);
+
+CREATE POLICY pharmacies_delete ON public.pharmacies
+FOR DELETE USING ((SELECT role FROM public.profiles WHERE id = auth.uid()) = 'SUPER_ADMIN');
+
+-- ================================================================
+-- LICENSES POLICIES
+-- ================================================================
+CREATE POLICY licenses_read ON public.licenses
+FOR SELECT USING (
+  LOWER(TRIM(patient_email)) = LOWER(TRIM((SELECT email FROM public.profiles WHERE id = auth.uid())))
+  OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = licenses.pharmacy_id)
+);
+
+CREATE POLICY licenses_insert ON public.licenses
+FOR INSERT WITH CHECK (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
+
+CREATE POLICY licenses_update ON public.licenses
+FOR UPDATE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = licenses.pharmacy_id));
+
+CREATE POLICY licenses_delete ON public.licenses
+FOR DELETE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
+
+-- ================================================================
+-- OFFERS POLICIES
+-- ================================================================
+CREATE POLICY offers_read ON public.offers
+FOR SELECT USING (
+  is_private = false
+  OR EXISTS (SELECT 1 FROM public.licenses l WHERE l.pharmacy_id = offers.pharmacy_id AND LOWER(TRIM(l.patient_email)) = LOWER(TRIM((SELECT email FROM public.profiles WHERE id = auth.uid()))))
+  OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = offers.pharmacy_id)
+);
+
+CREATE POLICY offers_insert ON public.offers
+FOR INSERT WITH CHECK (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
+
+CREATE POLICY offers_update ON public.offers
+FOR UPDATE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
+
+CREATE POLICY offers_delete ON public.offers
+FOR DELETE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
+
+-- ================================================================
+-- REFILL_REQUESTS POLICIES
+-- ================================================================
+CREATE POLICY refill_requests_read ON public.refill_requests
+FOR SELECT USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = refill_requests.pharmacy_id)
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = refill_requests.patient_id AND caregiver_id = auth.uid() AND (permissions->>'manageRefills')::boolean = true)
+);
+
+CREATE POLICY refill_requests_insert ON public.refill_requests
+FOR INSERT WITH CHECK (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = refill_requests.patient_id AND caregiver_id = auth.uid() AND (permissions->>'manageRefills')::boolean = true)
+);
+
+CREATE POLICY refill_requests_update ON public.refill_requests
+FOR UPDATE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
+
+CREATE POLICY refill_requests_delete ON public.refill_requests
+FOR DELETE USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id)
+);
+
+-- ================================================================
+-- HUB_REQUESTS POLICIES
+-- ================================================================
+CREATE POLICY hub_requests_read ON public.hub_requests
+FOR SELECT USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = hub_requests.pharmacy_id)
+);
+
+CREATE POLICY hub_requests_insert ON public.hub_requests
+FOR INSERT WITH CHECK (patient_id = auth.uid());
+
+CREATE POLICY hub_requests_update ON public.hub_requests
+FOR UPDATE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = hub_requests.pharmacy_id));
+
+CREATE POLICY hub_requests_delete ON public.hub_requests
+FOR DELETE USING (
+  patient_id = auth.uid()
+  OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id)
+);
+
+-- ================================================================
+-- USER_NOTIFICATIONS POLICIES
+-- ================================================================
+CREATE POLICY user_notifications_read ON public.user_notifications
+FOR SELECT USING (user_id = auth.uid());
+
+CREATE POLICY user_notifications_insert ON public.user_notifications
+FOR INSERT WITH CHECK (true);
+
+CREATE POLICY user_notifications_update ON public.user_notifications
+FOR UPDATE USING (user_id = auth.uid());
+
+CREATE POLICY user_notifications_delete ON public.user_notifications
+FOR DELETE USING (user_id = auth.uid());
+
+-- ================================================================
+-- SCRIPT 2 COMPLETE ✓
+-- Next: Run 03_SETUP_FINAL.sql
+-- ================================================================
