@@ -23,7 +23,6 @@ const Legal = lazy(() => import('./screens/Legal'));
 const About = lazy(() => import('./screens/About'));
 const BottomNav = lazy(() => import('./components/BottomNav'));
 const Intro = lazy(() => import('./screens/Intro'));
-import { InvestorPortal } from './components/InvestorPortal';
 import Toast from './components/Toast';
 
 const ScreenSkeleton = () => (
@@ -53,7 +52,7 @@ const App: React.FC = () => {
   const [editMedId, setEditMedId] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(true);
   const [legalType, setLegalType] = useState<'privacy' | 'terms' | 'impressum' | 'accountDeletion'>('privacy');
-  const [showInvestorPortal, setShowInvestorPortal] = useState(false);
+
 
   // Expose navigation to window for deep links from Profile
   useEffect(() => {
@@ -202,23 +201,8 @@ const App: React.FC = () => {
   const publicTabs = ['legal', 'support', 'about'];
   const isPublicRoute = publicTabs.includes(activeTab);
 
-  if (showInvestorPortal) {
-    return <InvestorPortal onClose={() => setShowInvestorPortal(false)} />;
-  }
-
   if ((!onboarded || !currentUser?.id) && !isPublicRoute) {
-    return (
-      <>
-        <Onboarding />
-        <button 
-          onClick={() => setShowInvestorPortal(true)}
-          className="fixed top-6 right-6 z-[200] px-4 py-2 bg-slate-900 border border-slate-800 rounded-full flex items-center gap-2 shadow-2xl hover:scale-105 transition-all group"
-        >
-          <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-[10px] font-black text-slate-300 uppercase tracking-widest">Investor Presentation</span>
-        </button>
-      </>
-    );
+    return <Onboarding />;
   }
 
   if (isSyncing && !isPublicRoute) {

@@ -1,59 +1,57 @@
 -- ================================================================
--- PHARMAVIA SUPER ADMIN BOOTSTRAP SCRIPT
+-- PHARMAVIA - SCRIPT 4: BOOTSTRAP SUPER ADMIN
 -- ================================================================
--- Run this AFTER 03_SETUP_FINAL.sql to create the first super admin.
--- STEP-BY-STEP INSTRUCTIONS BELOW.
+-- Run this LAST (after 03_SETUP_FINAL.sql).
+--
+-- BEFORE running this script you must:
+--   1. Create the admin user in Supabase Dashboard:
+--      Authentication → Users → Add user
+--      • Email:            your-admin@email.com
+--      • Password:         (choose a strong password)
+--      • Auto Confirm:     YES  ← important
+--
+--   2. Copy the UUID shown in the user list (looks like
+--      xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)
+--
+--   3. Replace the two placeholders below and run.
 -- ================================================================
 
 -- ----------------------------------------------------------------
--- STEP 1: Check if your admin user already exists in the database
+-- STEP A: Replace these two values, then run the whole script
 -- ----------------------------------------------------------------
--- Run this first to see what's there:
-SELECT id, email, name, role, status FROM public.profiles;
+DO $$
+DECLARE
+  v_admin_id   UUID := 'YOUR-UUID-HERE';        -- ← paste UUID from Supabase Auth → Users
+  v_admin_email TEXT := 'your-admin@email.com'; -- ← paste the exact email you used
+BEGIN
+
+  -- Insert or repair the super admin profile
+  INSERT INTO public.profiles (id, email, name, role, status, registration_status, show_intro)
+  VALUES (v_admin_id, v_admin_email, 'Super Admin', 'SUPER_ADMIN', 'active', 'active', false)
+  ON CONFLICT (id) DO UPDATE SET
+    role               = 'SUPER_ADMIN',
+    status             = 'active',
+    registration_status = 'active',
+    show_intro         = false;
+
+  RAISE NOTICE 'Super admin profile created/updated for %', v_admin_email;
+END $$;
 
 -- ----------------------------------------------------------------
--- STEP 2: If your admin auth user exists but has wrong role, fix it:
+-- STEP B: Verify — should return 1 row with role = SUPER_ADMIN
 -- ----------------------------------------------------------------
--- Replace 'admin@ph.it' with YOUR actual admin email:
---
--- UPDATE public.profiles
--- SET role = 'SUPER_ADMIN', status = 'active', registration_status = 'active', show_intro = false
--- WHERE email = 'admin@ph.it';   -- <-- YOUR EMAIL HERE
-
--- ----------------------------------------------------------------
--- STEP 3: If your admin user does NOT appear in profiles at all,
---         you need to create it. First find the UUID:
--- ----------------------------------------------------------------
--- Go to: Supabase Dashboard → Authentication → Users
--- Find your admin user and copy the UUID (looks like: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)
--- Then uncomment and run the INSERT below:
---
--- INSERT INTO public.profiles (id, email, name, role, status, registration_status, show_intro)
--- VALUES (
---   'YOUR-UUID-HERE',        -- Paste the UUID from Supabase Auth → Users
---   'admin@ph.it',           -- Your admin email (must match exactly)
---   'Super Admin',
---   'SUPER_ADMIN',
---   'active',
---   'active',
---   false
--- )
--- ON CONFLICT (id) DO UPDATE SET
---   role = 'SUPER_ADMIN',
---   status = 'active',
---   registration_status = 'active';
-
--- ----------------------------------------------------------------
--- STEP 4: Verify super admin exists
--- ----------------------------------------------------------------
-SELECT id, email, name, role, status
+SELECT id, email, name, role, status, registration_status
 FROM public.profiles
 WHERE role = 'SUPER_ADMIN';
--- Should return 1 row with your admin
 
--- ----------------------------------------------------------------
--- STEP 5: If the user exists in Auth but is NOT email-confirmed,
---         go to Supabase Dashboard → Authentication → Users,
---         click the user and use "Send confirmation email" or
---         manually confirm via the edit menu.
--- ----------------------------------------------------------------
+-- ================================================================
+-- LOGIN INSTRUCTIONS
+-- ================================================================
+-- In the app, super admin login is behind a hidden panel:
+--   1. On the welcome screen, tap the heart logo 4 times quickly
+--   2. A "Master Access" panel appears
+--   3. Enter:
+--        Email:    your-admin@email.com
+--        Password: (the password you set in Supabase)
+--        PIN:      18122025   (or whatever VITE_ADMIN_SECRET_PIN is set to)
+-- ================================================================

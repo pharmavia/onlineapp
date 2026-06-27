@@ -1,82 +1,68 @@
 -- ================================================================
 -- PHARMAVIA DATABASE SETUP - SCRIPT 3 of 3
--- ONBOARDING SETUP AND VERIFICATION
+-- FINAL SETUP: EXTRA COLUMNS + VERIFICATION
 -- ================================================================
 -- Run this THIRD in Supabase SQL Editor (after 02_ENABLE_RLS_POLICIES.sql)
+-- Safe to re-run.
 -- ================================================================
 
 -- ================================================================
--- ADD ONBOARDING COLUMNS TO PROFILES
+-- ENSURE ALL PROFILE COLUMNS EXIST (idempotent additions)
 -- ================================================================
-ALTER TABLE public.profiles
-ADD COLUMN IF NOT EXISTS show_intro BOOLEAN DEFAULT true;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS show_intro        BOOLEAN  DEFAULT true;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS viewed_sections   TEXT[]   DEFAULT '{}';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS registration_status TEXT   DEFAULT 'active';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS subscription_status TEXT   DEFAULT 'inactive';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS loyalty_card_number TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS patient_code      TEXT     UNIQUE;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS streak            INTEGER  DEFAULT 0;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS avatar_url        TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone             TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS tax_code          TEXT;
 
-ALTER TABLE public.profiles
-ADD COLUMN IF NOT EXISTS viewed_sections TEXT[] DEFAULT '{}';
-
--- Update existing profiles to have default values
-UPDATE public.profiles SET viewed_sections = '{}' WHERE viewed_sections IS NULL;
-UPDATE public.profiles SET show_intro = true WHERE show_intro IS NULL;
+-- Back-fill nulls so app code never has to handle them
+UPDATE public.profiles SET viewed_sections   = '{}'     WHERE viewed_sections   IS NULL;
+UPDATE public.profiles SET show_intro        = true     WHERE show_intro        IS NULL;
+UPDATE public.profiles SET registration_status = 'active' WHERE registration_status IS NULL;
+UPDATE public.profiles SET subscription_status = 'inactive' WHERE subscription_status IS NULL;
 
 -- ================================================================
 -- VERIFICATION QUERIES
+-- Run these to confirm the setup is correct before testing the app.
 -- ================================================================
 
--- 1. Verify all tables exist
-SELECT
-  COUNT(*) as total_tables,
-  STRING_AGG(tablename, ', ' ORDER BY tablename) as tables
+-- 1. All tables
+SELECT tablename
 FROM pg_tables
 WHERE schemaname = 'public'
-AND tablename NOT IN ('schema_migrations');
-
--- 2. Verify RLS is enabled on all tables
-SELECT
-  tablename,
-  rowsecurity as "RLS Enabled"
-FROM pg_tables
-WHERE schemaname = 'public'
-AND tablename NOT IN ('schema_migrations')
 ORDER BY tablename;
 
--- 3. Verify all CASCADE constraints are set
-SELECT
-  tc.table_name,
-  kcu.column_name,
-  ccu.table_name as foreign_table,
-  rc.delete_rule
-FROM information_schema.table_constraints tc
-JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name
-JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name
-JOIN information_schema.referential_constraints rc ON tc.constraint_name = rc.constraint_name
-WHERE tc.constraint_type = 'FOREIGN KEY'
-  AND tc.table_schema = 'public'
-ORDER BY tc.table_name, kcu.column_name;
+-- 2. RLS enabled on all tables (every row should show "true")
+SELECT tablename, rowsecurity AS rls_enabled
+FROM pg_tables
+WHERE schemaname = 'public'
+ORDER BY tablename;
 
--- 4. Count RLS policies
-SELECT
-  COUNT(*) as total_policies,
-  tablename,
-  COUNT(*) as policies_per_table
+-- 3. Policy count per table (should show 4 policies per table)
+SELECT tablename, COUNT(*) AS policy_count
 FROM pg_policies
 WHERE schemaname = 'public'
 GROUP BY tablename
 ORDER BY tablename;
 
+-- 4. Trigger exists
+SELECT trigger_name, event_object_table
+FROM information_schema.triggers
+WHERE trigger_name = 'on_auth_user_created';
+
 -- ================================================================
 -- SETUP COMPLETE ✓
 -- ================================================================
--- Database is now ready for testing and production deployment!
+-- Expected results:
+--   • 12 tables listed
+--   • All tables show rls_enabled = true
+--   • Each table shows ~4 policies
+--   • on_auth_user_created trigger exists on auth.users
 --
--- Next steps:
--- 1. Set environment variables in Vercel:
---    - VITE_SUPABASE_URL
---    - VITE_SUPABASE_ANON_KEY
---
--- 2. Test locally:
---    npm install && npm run dev
---
--- 3. Deploy to Vercel:
---    git push origin main
---
+-- Next step: Run 04_BOOTSTRAP_SUPER_ADMIN.sql
 -- ================================================================
