@@ -35,8 +35,8 @@ INSERT INTO public.profiles (
   show_intro
 )
 VALUES (
-  'YOUR_USER_ID_HERE',           -- Replace with actual user ID from Step 1
-  'admin@pharmavia.local',        -- Use the email you created
+  '26df11fd-c696-4a71-ac66-0379f6aa779f',           -- Replace with actual user ID from Step 1
+  'admin@ph.it',        -- Use the email you created
   'Super Admin',                  -- Display name
   'SUPER_ADMIN',                  -- Role
   'active',                       -- Status
