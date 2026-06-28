@@ -455,7 +455,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             pharmacies: phs.data?.map(p => ({
               id: p.id, name: p.name, address: p.address, phone: p.phone, website: p.website,
               openingHours: p.opening_hours,
-              lat: parseFloat(String(p.lat)) || 0, lng: parseFloat(String(p.lng)) || 0, totalLicenses: p.total_licenses, usedLicenses: p.used_licenses, adminId: p.admin_id, status: p.status || 'active'
+              lat: parseFloat(String(p.lat)) || 0, lng: parseFloat(String(p.lng)) || 0, totalLicenses: p.total_licenses, usedLicenses: p.used_licenses, adminId: p.admin_id, status: p.status || 'active',
+              isArchived: p.is_archived || false
             })) || [],
             refillRequests: refs.data?.map(r => {
               const med = meds.data?.find(m => m.id === r.medication_id);
@@ -691,8 +692,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           // CRITICAL: For caregivers, validate pairing code EXISTS before creating any accounts
           if (role === UserRole.CAREGIVER && pairingCode) {
             const cleanCode = pairingCode.toUpperCase().trim();
-            const { data: patient, error: patientError } = await supabase.from('profiles').select('id').eq('patient_code', cleanCode).single();
-            if (patientError || !patient) {
+            // Use SECURITY DEFINER function — returns only id+name, never full PII
+            const { data: patients, error: patientError } = await supabase.rpc('find_patient_by_code', { p_code: cleanCode });
+            if (patientError || !patients?.length) {
               return { success: false, error: "CODICE PAZIENTE NON VALIDO - VERIFICA IL CODICE E RIPROVA" };
             }
           }
@@ -727,7 +729,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             role,
             registration_status: 'active',
             show_intro: true,
-            loyalty_card_number: loyaltyCardNumber || null
+            loyalty_card_number: loyaltyCardNumber || null,
+            // GDPR Art. 7: record when and which version of policy was accepted
+            consent_accepted_at: new Date().toISOString(),
+            privacy_policy_version: '2026-06-28'
           }).eq('id', data.user.id);
 
           // Auto-login and handle caregiver pairing
@@ -751,9 +756,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         set({ isInitialDataLoading: true });
         try {
           const cleanCode = code.toUpperCase().trim();
-          const { data: patient, error: patientError } = await supabase.from('profiles').select('id, name').eq('patient_code', cleanCode).single();
-          if (patientError) return { success: false, error: patientError.message || "Codice non trovato" };
-          if (!patient) return { success: false, error: "Codice non trovato" };
+          // Use SECURITY DEFINER function — returns only id+name, never full PII
+          const { data: patients, error: patientError } = await supabase.rpc('find_patient_by_code', { p_code: cleanCode });
+          if (patientError) return { success: false, error: 'Codice non trovato' };
+          const patient = patients?.[0];
+          if (!patient) return { success: false, error: 'Codice non trovato' };
           
           // Check if request already exists
           const { data: existing, error: existingError } = await supabase
@@ -1192,9 +1199,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             .maybeSingle();
 
           if (profile) {
-            // Archive any PENDING or READY refill requests
+            // Cancel any PENDING or READY refill requests when license is revoked
             await supabase.from('refill_requests')
-              .update({ status: 'ARCHIVED' })
+              .update({ status: 'CANCELLED' })
               .eq('patient_id', profile.id)
               .eq('pharmacy_id', license.pharmacy_id)
               .in('status', ['PENDING', 'READY']);

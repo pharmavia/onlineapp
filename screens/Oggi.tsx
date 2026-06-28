@@ -11,7 +11,7 @@ import { UserRole, DoseStatus, VitalType } from '../types';
 import { format, differenceInSeconds, differenceInMinutes } from 'date-fns';
 import { it } from 'date-fns/locale/it';
 import PatientNotifs from '../components/PatientNotifs';
-import { GLOSSARY } from '../glossary';
+import { GLOSSARY } from '../data/glossary';
 import Tooltip from '../components/Tooltip';
 
 interface OggiProps {

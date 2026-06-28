@@ -118,6 +118,18 @@ const Profile: React.FC = () => {
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      setToast('Solo immagini JPEG, PNG, WebP o GIF sono ammesse.', 'error');
+      return;
+    }
+    if (file.size > MAX_BYTES) {
+      setToast('Immagine troppo grande. Massimo 2 MB.', 'error');
+      return;
+    }
+
     setIsUploading(true);
     const reader = new FileReader();
     reader.onloadend = async () => {
@@ -125,7 +137,7 @@ const Profile: React.FC = () => {
       setIsUploading(false);
     };
     reader.readAsDataURL(file);
-  };
+  };;
 
   const handleUpdatePermissions = async (caregiverId: string, newPerms: any) => {
     if (isInitialDataLoading) return;

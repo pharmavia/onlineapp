@@ -28,7 +28,7 @@ Verify the file contains:
 ```
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-anon-key
-VITE_ADMIN_SECRET_PIN=18122025
+VITE_ADMIN_SECRET_PIN=<YOUR_SECRET_PIN_HERE>
 ```
 
 These are already in `.env.example`, so `.env` should auto-work.
@@ -195,7 +195,7 @@ git push origin main
    ```
    VITE_SUPABASE_URL=https://your-project.supabase.co
    VITE_SUPABASE_ANON_KEY=your-anon-key
-   VITE_ADMIN_SECRET_PIN=18122025
+   VITE_ADMIN_SECRET_PIN=<YOUR_SECRET_PIN_HERE>
    ```
 3. Redeploy the project
 

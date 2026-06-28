@@ -19,6 +19,31 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS streak            INTEGER  
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS avatar_url        TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone             TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS tax_code          TEXT;
+-- GDPR Art. 7: timestamp + version of privacy policy accepted at registration
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS consent_accepted_at    TIMESTAMPTZ;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS privacy_policy_version TEXT DEFAULT '2026-06-28';
+
+-- ================================================================
+-- SECURE PATIENT-CODE LOOKUP FUNCTION (for existing installs)
+-- Returns ONLY id + name — prevents full-profile enumeration.
+-- ================================================================
+CREATE OR REPLACE FUNCTION public.find_patient_by_code(p_code TEXT)
+RETURNS TABLE(id UUID, name TEXT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN QUERY
+    SELECT p.id, p.name
+    FROM public.profiles p
+    WHERE UPPER(TRIM(p.patient_code)) = UPPER(TRIM(p_code))
+      AND p.status = 'active';
+END;
+$$;
+
+-- Drop the old broad SELECT policy if it exists (replaced by the function above)
+DROP POLICY IF EXISTS profiles_patient_code_lookup ON public.profiles;
 
 -- Back-fill nulls so app code never has to handle them
 UPDATE public.profiles SET viewed_sections   = '{}'     WHERE viewed_sections   IS NULL;

@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   avatar_url TEXT,
   show_intro BOOLEAN DEFAULT true,
   loyalty_card_number TEXT,
+  -- GDPR Art. 7: record when and which version of privacy policy was accepted
+  consent_accepted_at TIMESTAMPTZ,
+  privacy_policy_version TEXT DEFAULT '2026-06-28',
   created_at TIMESTAMP DEFAULT now(),
   updated_at TIMESTAMP DEFAULT now()
 );
@@ -226,17 +229,67 @@ CREATE INDEX IF NOT EXISTS idx_profiles_email ON public.profiles(email);
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 
 -- ================================================================
+-- HELPER FUNCTIONS (SECURITY DEFINER — bypasses RLS safely)
+-- ================================================================
+-- Returns TRUE when the calling user has role SUPER_ADMIN.
+-- SECURITY DEFINER lets this read profiles without hitting the
+-- profiles RLS policy (which would otherwise recurse infinitely).
+CREATE OR REPLACE FUNCTION public.is_super_admin()
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND role = 'SUPER_ADMIN'
+  );
+END;
+$$;
+
+-- find_patient_by_code: used by caregivers to pair with a patient.
+-- Returns ONLY id + name — never exposes PII like phone/taxCode.
+-- SECURITY DEFINER bypasses RLS so no broad profiles_select policy is needed.
+CREATE OR REPLACE FUNCTION public.find_patient_by_code(p_code TEXT)
+RETURNS TABLE(id UUID, name TEXT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN QUERY
+    SELECT p.id, p.name
+    FROM public.profiles p
+    WHERE UPPER(TRIM(p.patient_code)) = UPPER(TRIM(p_code))
+      AND p.status = 'active';
+END;
+$$;
+
+-- ================================================================
 -- AUTO-CREATE PROFILE ON AUTH USER SIGNUP
+-- Copies role AND pharmacy_id from signup metadata so that
+-- PHARMACY_ADMIN users are linked to their pharmacy immediately.
 -- ================================================================
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
+DECLARE
+  v_pharmacy_id UUID;
 BEGIN
-  INSERT INTO public.profiles (id, email, name, role, status, registration_status, show_intro)
+  -- Safely parse optional pharmacy_id from metadata
+  BEGIN
+    v_pharmacy_id := (NEW.raw_user_meta_data->>'pharmacy_id')::UUID;
+  EXCEPTION WHEN others THEN
+    v_pharmacy_id := NULL;
+  END;
+
+  INSERT INTO public.profiles (id, email, name, role, pharmacy_id, status, registration_status, show_intro)
   VALUES (
     NEW.id,
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name', NEW.email),
     COALESCE(NEW.raw_user_meta_data->>'role', 'BASE_PATIENT'),
+    v_pharmacy_id,
     'active',
     'active',
     true

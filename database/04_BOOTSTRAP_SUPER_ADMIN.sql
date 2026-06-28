@@ -21,8 +21,8 @@
 -- ----------------------------------------------------------------
 DO $$
 DECLARE
-  v_admin_id   UUID := 'YOUR-UUID-HERE';        -- ← paste UUID from Supabase Auth → Users
-  v_admin_email TEXT := 'your-admin@email.com'; -- ← paste the exact email you used
+  v_admin_id   UUID := 'e42d69a0-7b8b-4b41-8ac7-b3bab1e2a411';        -- ← paste UUID from Supabase Auth → Users
+  v_admin_email TEXT := 'pharmaviaa@gmail.com'; -- ← paste the exact email you used
 BEGIN
 
   -- Insert or repair the super admin profile
@@ -53,5 +53,5 @@ WHERE role = 'SUPER_ADMIN';
 --   3. Enter:
 --        Email:    your-admin@email.com
 --        Password: (the password you set in Supabase)
---        PIN:      18122025   (or whatever VITE_ADMIN_SECRET_PIN is set to)
+--        PIN:      <your VITE_ADMIN_SECRET_PIN from Vercel/env>
 -- ================================================================

@@ -139,7 +139,40 @@ const App: React.FC = () => {
     }
   }, [onboarded, currentUser, doses, connections]);
 
-  // System notifications for internal store notifications
+  // Dose reminder push notifications for patients (non-caregiver)
+  useEffect(() => {
+    const isPatientRole = currentUser?.role === UserRole.BASE_PATIENT || currentUser?.role === UserRole.HUB_PATIENT;
+    if (!onboarded || !isPatientRole || !currentUser?.id) return;
+
+    const timer = setInterval(() => {
+      const now = new Date();
+      const todayStr = format(now, 'yyyy-MM-dd');
+
+      const myScheduledDoses = doses.filter(d =>
+        d.patientId === currentUser.id &&
+        d.date === todayStr &&
+        d.status === DoseStatus.SCHEDULED
+      );
+
+      for (const dose of myScheduledDoses) {
+        if (notifiedDosesRef.current.has(dose.id)) continue;
+        const doseTime = new Date(`${todayStr}T${dose.time}:00`);
+        const minsUntilDose = differenceInMinutes(doseTime, now); // positive = future
+        // Notify from 5 mins before up to 2 mins after scheduled time
+        if (minsUntilDose >= -2 && minsUntilDose <= 5) {
+          if ('Notification' in window && Notification.permission === 'granted') {
+            const body = minsUntilDose > 0
+              ? `Tra ${minsUntilDose} min: ${dose.medicationName} (${dose.dosage})`
+              : `Adesso: ${dose.medicationName} (${dose.dosage})`;
+            new Notification('Promemoria Farmaco', { body, icon: '/icon-192x192.png' });
+          }
+          notifiedDosesRef.current.add(dose.id);
+        }
+      }
+    }, 30000);
+
+    return () => clearInterval(timer);
+  }, [onboarded, currentUser?.id, currentUser?.role, doses]);
   const { notifications } = usePharmaviaStore();
   useEffect(() => {
     if (onboarded && notifications.length > 0) {

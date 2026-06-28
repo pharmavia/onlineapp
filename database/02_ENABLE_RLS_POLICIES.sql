@@ -31,61 +31,77 @@ DROP POLICY IF EXISTS profiles_insert ON public.profiles;
 DROP POLICY IF EXISTS profiles_insert_new ON public.profiles;
 DROP POLICY IF EXISTS profiles_update ON public.profiles;
 DROP POLICY IF EXISTS profiles_delete ON public.profiles;
+DROP POLICY IF EXISTS profiles_super_admin_read ON public.profiles;
+DROP POLICY IF EXISTS profiles_super_admin_update ON public.profiles;
+DROP POLICY IF EXISTS profiles_super_admin_delete ON public.profiles;
+DROP POLICY IF EXISTS profiles_patient_code_lookup ON public.profiles; -- removed: replaced by find_patient_by_code() function
+DROP POLICY IF EXISTS profiles_pharmacy_admin_update ON public.profiles;
 
 DROP POLICY IF EXISTS medications_read ON public.medications;
 DROP POLICY IF EXISTS medications_insert ON public.medications;
 DROP POLICY IF EXISTS medications_update ON public.medications;
 DROP POLICY IF EXISTS medications_delete ON public.medications;
+DROP POLICY IF EXISTS medications_super_admin ON public.medications;
 
 DROP POLICY IF EXISTS doses_read ON public.doses;
 DROP POLICY IF EXISTS doses_insert ON public.doses;
 DROP POLICY IF EXISTS doses_update ON public.doses;
 DROP POLICY IF EXISTS doses_delete ON public.doses;
+DROP POLICY IF EXISTS doses_super_admin ON public.doses;
 
 DROP POLICY IF EXISTS vitals_read ON public.vitals;
 DROP POLICY IF EXISTS vitals_insert ON public.vitals;
 DROP POLICY IF EXISTS vitals_update ON public.vitals;
 DROP POLICY IF EXISTS vitals_delete ON public.vitals;
+DROP POLICY IF EXISTS vitals_super_admin ON public.vitals;
 
 DROP POLICY IF EXISTS connections_read ON public.connections;
 DROP POLICY IF EXISTS connections_insert ON public.connections;
 DROP POLICY IF EXISTS connections_update ON public.connections;
 DROP POLICY IF EXISTS connections_delete ON public.connections;
+DROP POLICY IF EXISTS connections_super_admin ON public.connections;
 
 DROP POLICY IF EXISTS caregiver_requests_read ON public.caregiver_requests;
 DROP POLICY IF EXISTS caregiver_requests_insert ON public.caregiver_requests;
 DROP POLICY IF EXISTS caregiver_requests_update ON public.caregiver_requests;
 DROP POLICY IF EXISTS caregiver_requests_delete ON public.caregiver_requests;
+DROP POLICY IF EXISTS caregiver_requests_super_admin ON public.caregiver_requests;
 
 DROP POLICY IF EXISTS pharmacies_read ON public.pharmacies;
 DROP POLICY IF EXISTS pharmacies_insert ON public.pharmacies;
 DROP POLICY IF EXISTS pharmacies_update ON public.pharmacies;
 DROP POLICY IF EXISTS pharmacies_delete ON public.pharmacies;
+DROP POLICY IF EXISTS pharmacies_super_admin ON public.pharmacies;
 
 DROP POLICY IF EXISTS licenses_read ON public.licenses;
 DROP POLICY IF EXISTS licenses_insert ON public.licenses;
 DROP POLICY IF EXISTS licenses_update ON public.licenses;
 DROP POLICY IF EXISTS licenses_delete ON public.licenses;
+DROP POLICY IF EXISTS licenses_super_admin ON public.licenses;
 
 DROP POLICY IF EXISTS offers_read ON public.offers;
 DROP POLICY IF EXISTS offers_insert ON public.offers;
 DROP POLICY IF EXISTS offers_update ON public.offers;
 DROP POLICY IF EXISTS offers_delete ON public.offers;
+DROP POLICY IF EXISTS offers_super_admin ON public.offers;
 
 DROP POLICY IF EXISTS refill_requests_read ON public.refill_requests;
 DROP POLICY IF EXISTS refill_requests_insert ON public.refill_requests;
 DROP POLICY IF EXISTS refill_requests_update ON public.refill_requests;
 DROP POLICY IF EXISTS refill_requests_delete ON public.refill_requests;
+DROP POLICY IF EXISTS refill_requests_super_admin ON public.refill_requests;
 
 DROP POLICY IF EXISTS hub_requests_read ON public.hub_requests;
 DROP POLICY IF EXISTS hub_requests_insert ON public.hub_requests;
 DROP POLICY IF EXISTS hub_requests_update ON public.hub_requests;
 DROP POLICY IF EXISTS hub_requests_delete ON public.hub_requests;
+DROP POLICY IF EXISTS hub_requests_super_admin ON public.hub_requests;
 
 DROP POLICY IF EXISTS user_notifications_read ON public.user_notifications;
 DROP POLICY IF EXISTS user_notifications_insert ON public.user_notifications;
 DROP POLICY IF EXISTS user_notifications_update ON public.user_notifications;
 DROP POLICY IF EXISTS user_notifications_delete ON public.user_notifications;
+DROP POLICY IF EXISTS user_notifications_super_admin ON public.user_notifications;
 
 -- ================================================================
 -- PROFILES POLICIES (no recursive role lookups = no infinite recursion)
@@ -111,6 +127,31 @@ FOR UPDATE USING (auth.uid() = id);
 
 CREATE POLICY profiles_delete ON public.profiles
 FOR DELETE USING (auth.uid() = id);
+
+-- SUPER_ADMIN full access (no recursive role check via is_super_admin())
+CREATE POLICY profiles_super_admin_read ON public.profiles
+FOR SELECT USING (public.is_super_admin());
+
+CREATE POLICY profiles_super_admin_update ON public.profiles
+FOR UPDATE USING (public.is_super_admin());
+
+CREATE POLICY profiles_super_admin_delete ON public.profiles
+FOR DELETE USING (public.is_super_admin());
+
+-- NOTE: Patient-code lookup for caregiver pairing is handled by the
+-- public.find_patient_by_code() SECURITY DEFINER function in 01_CREATE_TABLES.sql.
+-- This exposes ONLY (id, name) — no broad SELECT policy is needed here.
+
+-- PHARMACY_ADMIN can update role and pharmacy_id for patients they have licensed
+CREATE POLICY profiles_pharmacy_admin_update ON public.profiles
+FOR UPDATE USING (
+  EXISTS (
+    SELECT 1 FROM public.licenses l
+    JOIN public.pharmacies ph ON l.pharmacy_id = ph.id
+    WHERE ph.admin_id = auth.uid()
+      AND LOWER(TRIM(l.patient_email)) = LOWER(TRIM(profiles.email))
+  )
+);
 
 -- ================================================================
 -- MEDICATIONS POLICIES
@@ -139,6 +180,9 @@ FOR DELETE USING (
   OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = medications.patient_id AND caregiver_id = auth.uid() AND (permissions->>'edit')::boolean = true)
 );
 
+CREATE POLICY medications_super_admin ON public.medications
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
 -- ================================================================
 -- DOSES POLICIES
 -- ================================================================
@@ -166,6 +210,9 @@ FOR DELETE USING (
   OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid())
 );
 
+CREATE POLICY doses_super_admin ON public.doses
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
 -- ================================================================
 -- VITALS POLICIES
 -- ================================================================
@@ -187,6 +234,9 @@ FOR UPDATE USING (patient_id = auth.uid());
 CREATE POLICY vitals_delete ON public.vitals
 FOR DELETE USING (patient_id = auth.uid());
 
+CREATE POLICY vitals_super_admin ON public.vitals
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
 -- ================================================================
 -- CONNECTIONS POLICIES
 -- ================================================================
@@ -201,6 +251,9 @@ FOR UPDATE USING (patient_id = auth.uid());
 
 CREATE POLICY connections_delete ON public.connections
 FOR DELETE USING (caregiver_id = auth.uid() OR patient_id = auth.uid());
+
+CREATE POLICY connections_super_admin ON public.connections
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 
 -- ================================================================
 -- CAREGIVER_REQUESTS POLICIES
@@ -217,6 +270,9 @@ FOR UPDATE USING (patient_id = auth.uid());
 CREATE POLICY caregiver_requests_delete ON public.caregiver_requests
 FOR DELETE USING (caregiver_id = auth.uid() OR patient_id = auth.uid());
 
+CREATE POLICY caregiver_requests_super_admin ON public.caregiver_requests
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
 -- ================================================================
 -- PHARMACIES POLICIES (no role recursion)
 -- ================================================================
@@ -232,12 +288,26 @@ FOR UPDATE USING (auth.uid() = admin_id);
 CREATE POLICY pharmacies_delete ON public.pharmacies
 FOR DELETE USING (auth.uid() = admin_id);
 
+CREATE POLICY pharmacies_super_admin ON public.pharmacies
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
 -- ================================================================
 -- LICENSES POLICIES
 -- ================================================================
 CREATE POLICY licenses_read ON public.licenses
 FOR SELECT USING (
+  -- Pharmacy admin sees all licenses for their pharmacy
   EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = licenses.pharmacy_id)
+  -- Patient can see their own license (supports hub status verification)
+  OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND LOWER(TRIM(email)) = LOWER(TRIM(licenses.patient_email)))
+  -- Caregiver with refill permission can see patient license
+  OR EXISTS (
+    SELECT 1 FROM public.connections c
+    JOIN public.profiles p ON p.id = c.patient_id
+    WHERE c.caregiver_id = auth.uid()
+      AND (c.permissions->>'manageRefills')::boolean = true
+      AND LOWER(TRIM(p.email)) = LOWER(TRIM(licenses.patient_email))
+  )
 );
 
 CREATE POLICY licenses_insert ON public.licenses
@@ -254,6 +324,9 @@ CREATE POLICY licenses_delete ON public.licenses
 FOR DELETE USING (
   EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id)
 );
+
+CREATE POLICY licenses_super_admin ON public.licenses
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 
 -- ================================================================
 -- OFFERS POLICIES
@@ -278,6 +351,9 @@ CREATE POLICY offers_delete ON public.offers
 FOR DELETE USING (
   EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id)
 );
+
+CREATE POLICY offers_super_admin ON public.offers
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 
 -- ================================================================
 -- REFILL_REQUESTS POLICIES
@@ -306,6 +382,9 @@ FOR DELETE USING (
   OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id)
 );
 
+CREATE POLICY refill_requests_super_admin ON public.refill_requests
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
 -- ================================================================
 -- HUB_REQUESTS POLICIES
 -- ================================================================
@@ -329,6 +408,9 @@ FOR DELETE USING (
   OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id)
 );
 
+CREATE POLICY hub_requests_super_admin ON public.hub_requests
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
 -- ================================================================
 -- USER_NOTIFICATIONS POLICIES
 -- ================================================================
@@ -343,6 +425,9 @@ FOR UPDATE USING (user_id = auth.uid());
 
 CREATE POLICY user_notifications_delete ON public.user_notifications
 FOR DELETE USING (user_id = auth.uid());
+
+CREATE POLICY user_notifications_super_admin ON public.user_notifications
+FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 
 -- ================================================================
 -- SCRIPT 2 COMPLETE ✓

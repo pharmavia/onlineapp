@@ -10,8 +10,11 @@ interface CaregiverTabProps {
 }
 
 const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
-  const { connections, registeredUsers, medications, doses, settings, sentRequests } = usePharmaviaStore();
+  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser } = usePharmaviaStore();
   const todayStr = format(new Date(), 'yyyy-MM-dd');
+
+  // Only show connections where this user is the caregiver (not the patient)
+  const myConnections = connections.filter(c => c.caregiverId === currentUser?.id);
 
   const textColor = settings.isDarkMode ? 'text-white' : 'text-slate-900';
   const cardBg = settings.isDarkMode ? 'bg-[#02140d]/60' : 'bg-white shadow-sm';
@@ -53,7 +56,7 @@ const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
       <div className="space-y-4">
         <h3 className={`text-[10px] font-black uppercase tracking-[0.4em] opacity-30 px-2 ${textColor}`}>Pazienti Attivi</h3>
         <div className="grid grid-cols-1 gap-3">
-          {connections.map(conn => {
+          {myConnections.map(conn => {
             const patient = registeredUsers.find(u => u.id === conn.patientId);
             const patientDoses = doses.filter(d => d.patientId === conn.patientId && d.date === todayStr);
             const taken = patientDoses.filter(d => d.status === DoseStatus.TAKEN).length;
@@ -92,7 +95,7 @@ const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
               </button>
             );
           })}
-          {connections.length === 0 && (
+          {myConnections.length === 0 && (
             <div className="py-20 text-center border-4 border-dashed border-emerald-950/20 rounded-[3rem] opacity-20 space-y-4">
               <Users size={40} className="mx-auto" />
               <p className="text-sm font-black uppercase tracking-widest">Nessun assistito collegato</p>

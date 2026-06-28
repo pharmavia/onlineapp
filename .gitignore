@@ -29,4 +29,8 @@ dist-ssr
 *.ntvs*
 *.njsproj
 *.sln
+
+# Dev/AI artifacts — never commit these
+migrated_prompt_history/
+*.prompt_history*
 *.sw?

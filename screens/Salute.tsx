@@ -9,7 +9,7 @@ import { VitalType, UserRole, DoseStatus } from '../types';
 import { LineChart, Line, XAxis, Tooltip, ResponsiveContainer, CartesianGrid, YAxis } from 'recharts';
 // Fix: removed missing 'subDays' export from date-fns
 import { format, isSameDay, addDays } from 'date-fns';
-import { GLOSSARY } from '../glossary';
+import { GLOSSARY } from '../data/glossary';
 import { generateHealthReport } from '../services/reportService';
 import { Download, Loader2 } from 'lucide-react';
 
