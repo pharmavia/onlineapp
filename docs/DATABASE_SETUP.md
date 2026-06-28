@@ -1,109 +1,189 @@
-# Pharmavia Database Setup Guide
+# Pharmavia – Full Setup Guide
 
-Complete database setup for Supabase in 3 easy steps.
+Everything needed to bring up a fresh instance: database, edge functions, secrets, environment variables, and first admin login.
 
-## Quick Setup
+---
 
-Run these 3 SQL scripts in order in your **Supabase SQL Editor**:
+## Overview
 
-### Step 1️⃣: Create Tables
+| Step | What | Tool |
+|------|------|------|
+| 1 | Run 4 SQL scripts | Supabase SQL Editor |
+| 2 | Deploy Edge Functions | Supabase CLI |
+| 3 | Set Edge Function secrets | Supabase Dashboard or CLI |
+| 4 | Bootstrap the super admin | Supabase SQL Editor |
+| 5 | Set environment variables | `.env` + Vercel |
+| 6 | Deploy frontend | Vercel (auto via git push) |
+
+---
+
+## Step 1 — Database: Run SQL Scripts in Order
+
+Open **Supabase Dashboard → SQL Editor → New Query** and run each file in order.  
+All scripts are in the `database/` folder and are safe to re-run.
+
+### 1.1 `01_CREATE_TABLES.sql`
+Creates all 12 tables, performance indexes, and three SECURITY DEFINER helper functions:
+
+| Function | Purpose |
+|----------|---------|
+| `is_super_admin()` | Reads `auth.jwt()` — zero DB reads, no RLS recursion possible |
+| `is_caregiver_for_license()` | Checks caregiver access via `auth.users` instead of `profiles` (breaks the RLS cycle) |
+| `find_patient_by_code()` | Returns only `(id, name)` for caregiver pairing — prevents profile enumeration |
+
+Also creates the `on_auth_user_created` trigger that auto-creates a `profiles` row on signup.
+
+### 1.2 `02_ENABLE_RLS_POLICIES.sql`
+Enables RLS on all 12 tables and creates all access policies.
+
+Key design decisions (do **not** revert these — they prevent infinite recursion):
+- `profiles_super_admin_*` policies use `auth.jwt() -> 'app_metadata' ->> 'role'` **inline** (no function call)
+- `licenses_read` uses `auth.jwt() ->> 'email'` for the patient check instead of joining `profiles`
+
+### 1.3 `03_SETUP_FINAL.sql`
+Idempotent safety net: ensures all columns exist on any pre-existing database, backfills nulls, then prints verification queries you can review to confirm the setup.
+
+Expected results after this script:
+- 12 tables listed
+- All tables: `rls_enabled = true`
+- `profiles` has 7 policies; all other tables have 5
+- `on_auth_user_created` trigger listed
+- 3 helper functions listed
+
+### 1.4 `04_BOOTSTRAP_SUPER_ADMIN.sql`
+**Run this last and only once per environment.**
+
+Before running:
+1. Go to **Supabase Dashboard → Authentication → Users → Add user**
+   - Email: your admin email
+   - Password: a strong password
+   - **Auto Confirm User: YES**
+2. Copy the UUID shown in the user list
+3. Open `04_BOOTSTRAP_SUPER_ADMIN.sql`, replace `v_admin_id` and `v_admin_email`, then run
+
+The script inserts the profile row and sets `raw_app_meta_data.role = "SUPER_ADMIN"` on the auth user so that `is_super_admin()` works from the very first login.
+
+---
+
+## Step 2 — Edge Functions: Deploy
+
+Install the Supabase CLI if not already installed:
+```bash
+npm install -g supabase
+supabase login
+supabase link --project-ref YOUR_PROJECT_REF
 ```
-Execute: 01_CREATE_TABLES.sql
-```
-Creates:
-- All 12 database tables
-- Foreign key relationships with CASCADE DELETE
-- Performance indexes
-- Auto-create profile trigger on auth.users
 
-### Step 2️⃣: Enable RLS & Policies
+Deploy both functions:
+```bash
+supabase functions deploy verify-admin-pin
+supabase functions deploy assign-license
 ```
-Execute: 02_ENABLE_RLS_POLICIES.sql
-```
-Creates:
-- Row-Level Security on all tables
-- 40+ security policies for role-based access control
-- Prevents unauthorized data access
 
-### Step 3️⃣: Final Setup & Verification
-```
-Execute: 03_SETUP_FINAL.sql
-```
-Adds:
-- Onboarding columns (`show_intro`, `viewed_sections`)
-- Verification queries to confirm everything works
+Your project ref is the subdomain of your Supabase URL (e.g. `pqgjokbzopqcodakfhtw` from `https://pqgjokbzopqcodakfhtw.supabase.co`).
 
-## Environment Setup
+---
 
-Create `.env` with your Supabase credentials:
+## Step 3 — Edge Function Secrets: Set the Admin PIN
+
+The admin PIN is **never** stored in the client bundle. It lives exclusively as a Supabase secret.
+
+### Via CLI (recommended)
+```bash
+supabase secrets set ADMIN_SECRET_PIN=your_pin_here
 ```
-VITE_SUPABASE_URL=https://your-project.supabase.co
+
+### Via Dashboard
+1. Supabase Dashboard → **Settings → Edge Function Secrets**
+2. Click **New secret**
+3. Name: `ADMIN_SECRET_PIN`
+4. Value: your chosen PIN (digits only, recommended 6–8 digits)
+
+The `verify-admin-pin` Edge Function reads this secret at runtime. Rate-limited to 5 attempts per 5 minutes per IP.
+
+---
+
+## Step 4 — Environment Variables
+
+### Local development — create `.env` in the project root
+```
+VITE_SUPABASE_URL=https://your-project-ref.supabase.co
 VITE_SUPABASE_ANON_KEY=your-anon-key-here
 ```
 
-Get these from: Supabase Dashboard → Settings → API
+Get both values from: **Supabase Dashboard → Settings → API**
 
-## Test Locally
+### Vercel (production)
+In **Vercel Dashboard → Project → Settings → Environment Variables**, add:
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_ANON_KEY`
 
-```bash
-npm install
-npm run dev
-```
+> **Do not** add `VITE_ADMIN_SECRET_PIN` — the PIN must only live in Supabase secrets, not the client bundle.
 
-Then test:
-- ✅ Create account
-- ✅ Add medications
-- ✅ Add doses
-- ✅ Connect caregiver
-- ✅ View data
+---
 
-## Deploy to Vercel
+## Step 5 — Deploy Frontend
 
 ```bash
-git add .
-git commit -m "Database setup complete - ready for production"
 git push origin main
 ```
 
-Add the same environment variables in Vercel:
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_ANON_KEY`
+Vercel picks up the push automatically. Security headers (HSTS, CSP, X-Frame-Options, etc.) are already configured in `vercel.json`.
+
+---
+
+## Step 6 — First Admin Login
+
+Navigate to:
+```
+https://your-vercel-domain.vercel.app/?portal=admin
+```
+
+The `?portal=admin` query parameter is automatically stripped from the URL after detection — it is not visible in the address bar during use.
+
+Enter:
+- **Email**: the admin email set in `04_BOOTSTRAP_SUPER_ADMIN.sql`
+- **Password**: the password set in Supabase Auth
+- **PIN**: the `ADMIN_SECRET_PIN` value set in Step 3
+
+---
 
 ## Database Schema
 
 **12 Tables:**
-1. `profiles` - User accounts
-2. `medications` - Patient medications
-3. `doses` - Scheduled/taken doses
-4. `vitals` - Blood pressure, glucose, weight, temperature
-5. `connections` - Caregiver-patient relationships
-6. `caregiver_requests` - Pending connection requests
-7. `pharmacies` - Pharmacy profiles
-8. `licenses` - Patient licenses at pharmacies
-9. `offers` - Pharmacy promotions
-10. `refill_requests` - Medication refill requests
-11. `hub_requests` - Pharmacy hub access requests
-12. `user_notifications` - System notifications
 
-All with:
-- ✅ CASCADE DELETE on profile deletion
-- ✅ Role-based RLS policies
-- ✅ Performance indexes
-- ✅ Automatic timestamps
+| Table | Purpose |
+|-------|---------|
+| `profiles` | User accounts (all roles) |
+| `medications` | Patient medications |
+| `doses` | Scheduled / taken doses |
+| `vitals` | Blood pressure, glucose, weight, temperature |
+| `connections` | Caregiver–patient relationships |
+| `caregiver_requests` | Pending connection requests |
+| `pharmacies` | Pharmacy profiles |
+| `licenses` | Patient licenses at pharmacies |
+| `offers` | Pharmacy promotions |
+| `refill_requests` | Medication refill requests |
+| `hub_requests` | Pharmacy hub access requests |
+| `user_notifications` | System notifications |
+
+All tables have:
+- CASCADE DELETE on profile deletion
+- Role-based RLS policies
+- Performance indexes
+- Automatic timestamps
+
+---
 
 ## Troubleshooting
 
-| Issue | Solution |
-|-------|----------|
-| Auth not working | Check VITE_SUPABASE_* env vars |
-| RLS policy errors | Run all 3 scripts in order |
-| Data not syncing | Verify RLS policies with final verification queries |
-| Foreign key errors | Confirm 01_CREATE_TABLES.sql completed fully |
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| `INFINITE RECURSION IN POLICY FOR RELATION "PROFILES"` | Old `licenses_read` or `profiles_super_admin_*` policy referencing `profiles` | Re-run `02_ENABLE_RLS_POLICIES.sql` |
+| Admin login rejected — "CREDENZIALI NON VALIDE" | Wrong email/password, or `raw_app_meta_data.role` not set | Re-run `04_BOOTSTRAP_SUPER_ADMIN.sql` |
+| Admin login rejected — "SECURITY PIN ERRATO" | Wrong PIN, or `ADMIN_SECRET_PIN` secret not set | Verify the secret in Supabase → Settings → Edge Function Secrets |
+| Admin login rejected — "PORTALE NON AUTORIZZATO" | Logging in via normal login, not `?portal=admin` URL | Use the correct admin URL |
+| Edge Function 404 / not found | Function not deployed | Run `supabase functions deploy verify-admin-pin` |
+| RLS errors for regular users | Scripts run in wrong order or partially | Re-run all 4 scripts in order (all are idempotent) |
+| Foreign key errors on signup | `01_CREATE_TABLES.sql` not completed | Re-run script 01 |
 
-## Next Steps
-
-1. ✅ Run all 3 SQL scripts
-2. ✅ Set environment variables
-3. ✅ Test locally
-4. ✅ Deploy to Vercel
-5. ✅ Create test accounts and demo to clients
