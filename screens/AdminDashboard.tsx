@@ -16,6 +16,35 @@ import {
   PieChart, Pie, Cell, AreaChart, Area 
 } from 'recharts';
 
+// ── Opening Hours ─────────────────────────────────────────────────────────────
+const WEEK_DAYS = [
+  { key: 'lun' as const, label: 'Lun' }, { key: 'mar' as const, label: 'Mar' },
+  { key: 'mer' as const, label: 'Mer' }, { key: 'gio' as const, label: 'Gio' },
+  { key: 'ven' as const, label: 'Ven' }, { key: 'sab' as const, label: 'Sab' },
+  { key: 'dom' as const, label: 'Dom' },
+];
+type DayKey = 'lun'|'mar'|'mer'|'gio'|'ven'|'sab'|'dom';
+interface DayHours { open: boolean; from: string; to: string; from2?: string; to2?: string; }
+type HoursData = Record<DayKey, DayHours>;
+const DEFAULT_HOURS: HoursData = {
+  lun: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  mar: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  mer: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  gio: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  ven: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  sab: { open: true, from: '08:30', to: '13:00' },
+  dom: { open: false, from: '09:00', to: '12:00' },
+};
+const parseHoursData = (raw?: string | null): HoursData => {
+  if (!raw) return { ...DEFAULT_HOURS };
+  try {
+    const p = JSON.parse(raw);
+    if (p && typeof p === 'object' && 'lun' in p) return p as HoursData;
+  } catch {}
+  return { ...DEFAULT_HOURS };
+};
+// ─────────────────────────────────────────────────────────────────────────────
+
 const AdminDashboard: React.FC = () => {
   const { 
     pharmacies, logout, createPharmacy, updatePharmacy, 
@@ -39,8 +68,8 @@ const AdminDashboard: React.FC = () => {
   const markersRef = useRef<any>([]);
   const flyToTarget = useRef<[number, number] | null>(null);
   
-  const [form, setForm] = useState({ 
-    name: '', addr: '', email: '', pass: '', lic: 50, lat: 44.4132, lng: 12.1971, phone: '', website: '', openingHours: '', isArchived: false, status: 'active' as 'active' | 'suspended'
+  const [form, setForm] = useState({
+    name: '', addr: '', email: '', lic: 50, lat: 44.4132, lng: 12.1971, phone: '', website: '', openingHours: JSON.stringify(DEFAULT_HOURS), isArchived: false, status: 'active' as 'active' | 'suspended'
   });
 
   const [rawCoords, setRawCoords] = useState('');
@@ -157,7 +186,7 @@ const AdminDashboard: React.FC = () => {
         });
         setSuccess("HUB AGGIORNATO");
       } else {
-        await createPharmacy(form.name, form.addr, form.email, form.pass, form.lic, parseFloat(String(form.lat)), parseFloat(String(form.lng)), form.phone, form.website, form.openingHours);
+        await createPharmacy(form.name, form.addr, form.email, form.lic, parseFloat(String(form.lat)), parseFloat(String(form.lng)), form.phone, form.website, form.openingHours);
         setSuccess("PROVISIONING OK");
       }
       setTimeout(() => { setShowModal(false); resetForm(); }, 1000);
@@ -188,15 +217,15 @@ const AdminDashboard: React.FC = () => {
   };
 
   const resetForm = () => {
-    setForm({ name: '', addr: '', email: '', pass: '', lic: 50, lat: 44.4132, lng: 12.1971, phone: '', website: '', openingHours: '', isArchived: false, status: 'active' });
+    setForm({ name: '', addr: '', email: '', lic: 50, lat: 44.4132, lng: 12.1971, phone: '', website: '', openingHours: JSON.stringify(DEFAULT_HOURS), isArchived: false, status: 'active' });
     setRawCoords('44.4132, 12.1971'); setCoordsInvalid(false); setEditingPh(null); setError(''); setSuccess('');
   };
 
   const startEdit = (p: PharmacyProfile) => {
     setEditingPh(p);
-    setForm({ 
-      name: p.name, addr: p.address, email: '', pass: '', lic: p.totalLicenses, 
-      lat: p.lat, lng: p.lng, phone: p.phone || '', website: p.website || '', openingHours: p.openingHours || '',
+    setForm({
+      name: p.name, addr: p.address, email: '', lic: p.totalLicenses,
+      lat: p.lat, lng: p.lng, phone: p.phone || '', website: p.website || '', openingHours: p.openingHours || JSON.stringify(DEFAULT_HOURS),
       isArchived: p.isArchived || false, status: p.status || 'active'
     });
     setRawCoords(`${p.lat}, ${p.lng}`);
@@ -456,7 +485,12 @@ const AdminDashboard: React.FC = () => {
                        <input placeholder="Telefono" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-xs outline-none focus:border-brand-primary" />
                        <input placeholder="Sito Web" value={form.website} onChange={e => setForm({...form, website: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-xs outline-none focus:border-brand-primary" />
                     </div>
-                    <input placeholder="Orari di Apertura (es: Lun-Ven 08-20)" value={form.openingHours} onChange={e => setForm({...form, openingHours: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-brand-primary transition-all" />
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider ml-1">Orari di Apertura</label>
+                      <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                        <HoursEditor value={form.openingHours} onChange={v => setForm({...form, openingHours: v})} />
+                      </div>
+                    </div>
                     <div className="space-y-2">
                       <label className="text-[9px] font-bold uppercase text-slate-400 ml-1 tracking-wider">Geo GPS (Lat, Lng)</label>
                       <input placeholder="44.4132, 12.1971 *" value={rawCoords} onChange={e => handleRawCoordsChange(e.target.value)} className={`w-full p-4 bg-slate-50 border ${coordsInvalid ? 'border-brand-warning/50' : 'border-slate-200'} rounded-xl text-brand-primary text-sm font-bold outline-none focus:border-brand-primary transition-colors`} />
@@ -468,7 +502,9 @@ const AdminDashboard: React.FC = () => {
                     {!editingPh ? (
                       <>
                         <input placeholder="Master Email Hub *" value={form.email} onChange={e => setForm({...form, email: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm outline-none focus:border-brand-primary transition-all" />
-                        <input placeholder="Initial Password *" type="password" value={form.pass} onChange={e => setForm({...form, pass: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm outline-none focus:border-brand-primary transition-all" />
+                        <div className="p-3 bg-brand-primary/5 border border-brand-primary/20 rounded-xl">
+                          <p className="text-[10px] font-bold text-brand-primary/70 leading-relaxed">✉️ L&apos;admin riceverà una email di invito brandizzata PharmaVia per impostare la propria password e attivare il profilo.</p>
+                        </div>
                       </>
                     ) : (
                       <div className="space-y-4">
@@ -487,12 +523,11 @@ const AdminDashboard: React.FC = () => {
                         </div>
                       </div>
                     )}
-                    <div className="pt-2 space-y-4">
+                    <div className="pt-2 space-y-2">
                        <div className="flex justify-between items-center px-1">
                           <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Licenze</label>
-                          <input type="number" value={form.lic} onChange={e => setForm({...form, lic: parseInt(e.target.value) || 0})} className="w-20 p-2 bg-slate-50 border border-slate-200 rounded-xl text-brand-primary text-center font-bold text-lg outline-none" />
+                          <input type="number" min="1" max="5000" value={form.lic} onChange={e => setForm({...form, lic: parseInt(e.target.value) || 1})} className="w-24 p-2 bg-slate-50 border border-slate-200 rounded-xl text-brand-primary text-center font-bold text-lg outline-none focus:border-brand-primary" />
                        </div>
-                       <input type="range" min="10" max="5000" step="10" value={form.lic} onChange={e => setForm({...form, lic: parseInt(e.target.value)})} className="w-full accent-brand-primary h-1.5 bg-slate-100 rounded-full cursor-pointer" />
                     </div>
                  </div>
               </div>
@@ -526,5 +561,70 @@ const StatCard = ({ icon: Icon, label, value, color }: any) => (
      </div>
   </div>
 );
+
+const HoursEditor: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
+  const hours = parseHoursData(value);
+  const set = (day: DayKey, field: keyof DayHours, val: any) =>
+    onChange(JSON.stringify({ ...hours, [day]: { ...hours[day], [field]: val } }));
+  const addSlot = (day: DayKey) =>
+    onChange(JSON.stringify({ ...hours, [day]: { ...hours[day], from2: '15:30', to2: '19:30' } }));
+  const removeSlot = (day: DayKey) => {
+    const d = hours[day];
+    onChange(JSON.stringify({ ...hours, [day]: { open: d.open, from: d.from, to: d.to } }));
+  };
+  return (
+    <div className="space-y-1.5">
+      {WEEK_DAYS.map(({ key, label }) => {
+        const d = hours[key];
+        const hasSlot2 = d.from2 != null;
+        return (
+          <div key={key} className="space-y-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[10px] font-black uppercase text-slate-400 w-7 shrink-0">{label}</span>
+              <button
+                type="button"
+                onClick={() => set(key, 'open', !d.open)}
+                className={`w-[58px] shrink-0 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${d.open ? 'bg-brand-primary/15 text-brand-primary' : 'bg-slate-100 text-slate-400'}`}
+              >
+                {d.open ? 'Aperto' : 'Chiuso'}
+              </button>
+              {d.open ? (
+                <>
+                  <div className="flex items-center gap-1 flex-1 min-w-0">
+                    <input type="time" value={d.from} onChange={e => set(key, 'from', e.target.value)}
+                      className="flex-1 min-w-0 p-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold outline-none focus:border-brand-primary" />
+                    <span className="text-slate-300 text-xs shrink-0">→</span>
+                    <input type="time" value={d.to} onChange={e => set(key, 'to', e.target.value)}
+                      className="flex-1 min-w-0 p-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold outline-none focus:border-brand-primary" />
+                  </div>
+                  {!hasSlot2 && (
+                    <button type="button" onClick={() => addSlot(key)} title="Aggiungi secondo orario"
+                      className="shrink-0 w-5 h-5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xs font-black hover:bg-brand-primary/20 hover:text-brand-primary transition-all">+</button>
+                  )}
+                </>
+              ) : (
+                <span className="text-[10px] text-slate-300 italic">—</span>
+              )}
+            </div>
+            {d.open && hasSlot2 && (
+              <div className="flex items-center gap-2 min-w-0 pl-9">
+                <span className="text-[9px] font-black text-slate-300 shrink-0 w-[58px] text-center">pausa</span>
+                <div className="flex items-center gap-1 flex-1 min-w-0">
+                  <input type="time" value={d.from2 || ''} onChange={e => set(key, 'from2', e.target.value)}
+                    className="flex-1 min-w-0 p-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold outline-none focus:border-brand-primary" />
+                  <span className="text-slate-300 text-xs shrink-0">→</span>
+                  <input type="time" value={d.to2 || ''} onChange={e => set(key, 'to2', e.target.value)}
+                    className="flex-1 min-w-0 p-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold outline-none focus:border-brand-primary" />
+                </div>
+                <button type="button" onClick={() => removeSlot(key)} title="Rimuovi secondo orario"
+                  className="shrink-0 w-5 h-5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xs font-black hover:bg-rose-500/20 hover:text-rose-500 transition-all">−</button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 export default AdminDashboard;

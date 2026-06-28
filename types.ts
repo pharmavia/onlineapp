@@ -7,7 +7,7 @@ export interface UserProfile {
   taxCode?: string;
   role: UserRole;
   status?: 'active' | 'suspended';
-  registrationStatus?: 'provisioned' | 'active';
+  registrationStatus?: 'provisioned' | 'active' | 'invited';
   subscriptionStatus?: 'active' | 'inactive'; 
   patientCode?: string; 
   streak?: number;

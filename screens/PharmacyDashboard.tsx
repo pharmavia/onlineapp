@@ -4,7 +4,7 @@ import { usePharmaviaStore } from '../store';
 import { 
   Users, ShoppingBag, Package, LogOut, LayoutDashboard, Search, Activity, Plus, TrendingUp, CreditCard, UserPlus, 
   X, Loader2, Edit2, Trash2, Mail, Check, ImageIcon, FileText, Send, Upload, ExternalLink, RefreshCcw, Lock, Save,
-  Star, Lock as LockIcon, Globe, PieChart as PieIcon, BarChart3, Camera, Key, ShieldCheck, UserMinus, AlertTriangle,
+  Star, Lock as LockIcon, Globe, PieChart as PieIcon, BarChart3, Camera, ShieldCheck, UserMinus, AlertTriangle,
   Bell, CheckCircle2, XCircle, UserCheck, Phone, Clock
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -12,6 +12,35 @@ import { it } from 'date-fns/locale/it';
 import ThemeToggle from '../components/ThemeToggle';
 import NotificationCenter from '../components/NotificationCenter';
 import { UserRole, DoseStatus, PharmacyOffer, RefillRequest } from '../types';
+
+// ── Opening Hours ─────────────────────────────────────────────────────────────
+const WEEK_DAYS = [
+  { key: 'lun' as const, label: 'Lun' }, { key: 'mar' as const, label: 'Mar' },
+  { key: 'mer' as const, label: 'Mer' }, { key: 'gio' as const, label: 'Gio' },
+  { key: 'ven' as const, label: 'Ven' }, { key: 'sab' as const, label: 'Sab' },
+  { key: 'dom' as const, label: 'Dom' },
+];
+type DayKey = 'lun'|'mar'|'mer'|'gio'|'ven'|'sab'|'dom';
+interface DayHours { open: boolean; from: string; to: string; from2?: string; to2?: string; }
+type HoursData = Record<DayKey, DayHours>;
+const DEFAULT_HOURS: HoursData = {
+  lun: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  mar: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  mer: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  gio: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  ven: { open: true, from: '08:30', to: '12:30', from2: '15:30', to2: '19:30' },
+  sab: { open: true, from: '08:30', to: '13:00' },
+  dom: { open: false, from: '09:00', to: '12:00' },
+};
+const parseHoursData = (raw?: string | null): HoursData => {
+  if (!raw) return { ...DEFAULT_HOURS };
+  try {
+    const p = JSON.parse(raw);
+    if (p && typeof p === 'object' && 'lun' in p) return p as HoursData;
+  } catch {}
+  return { ...DEFAULT_HOURS };
+};
+// ─────────────────────────────────────────────────────────────────────────────
 
 const PharmacyDashboard: React.FC = () => {
   const { 
@@ -35,7 +64,7 @@ const PharmacyDashboard: React.FC = () => {
   const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
   
   const [offerForm, setOfferForm] = useState({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '' });
-  const [provisionForm, setProvisionForm] = useState({ email: '', name: '', password: '', phone: '', taxCode: '', loyaltyCardNumber: '' });
+  const [provisionForm, setProvisionForm] = useState({ email: '', name: '', phone: '', taxCode: '', loyaltyCardNumber: '' });
   const [settingsForm, setSettingsForm] = useState({ phone: '', website: '', openingHours: '' });
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [isOfferSaving, setIsOfferSaving] = useState(false);
@@ -117,17 +146,16 @@ const PharmacyDashboard: React.FC = () => {
     setProvisionError('');
     setIsProvisioning(true);
     const res = await assignLicense(
-      myPharmacy.id, 
-      provisionForm.email, 
-      provisionForm.name, 
-      provisionForm.password, 
-      provisionForm.phone, 
+      myPharmacy.id,
+      provisionForm.email,
+      provisionForm.name,
+      provisionForm.phone,
       provisionForm.taxCode,
       provisionForm.loyaltyCardNumber
     );
     if (res.success) {
       setShowProvisionModal(false);
-      setProvisionForm({ email: '', name: '', password: '', phone: '', taxCode: '', loyaltyCardNumber: '' });
+      setProvisionForm({ email: '', name: '', phone: '', taxCode: '', loyaltyCardNumber: '' });
       await fetchInitialData();
     } else {
       setProvisionError(res.error || 'Errore provisioning');
@@ -278,15 +306,21 @@ const PharmacyDashboard: React.FC = () => {
                 <p className="text-[10px] font-bold uppercase text-emerald-500">Status: Hub Attivo</p>
                 <span className="w-1 h-1 rounded-full bg-slate-300" />
                 <p className={`text-[10px] font-bold uppercase ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>{myPharmacy?.address}</p>
-                {myPharmacy?.openingHours && (
-                  <>
-                    <span className="w-1 h-1 rounded-full bg-slate-300" />
-                    <div className="flex items-center space-x-1">
-                      <Clock size={10} className="text-emerald-500" />
-                      <p className="text-[10px] font-bold uppercase text-emerald-500">{myPharmacy.openingHours}</p>
-                    </div>
-                  </>
-                )}
+                {myPharmacy?.openingHours && (() => {
+                  const todayKey: DayKey = (['dom','lun','mar','mer','gio','ven','sab'] as DayKey[])[new Date().getDay()];
+                  const today = parseHoursData(myPharmacy.openingHours)[todayKey];
+                  return (
+                    <>
+                      <span className="w-1 h-1 rounded-full bg-slate-300" />
+                      <div className="flex items-center space-x-1">
+                        <Clock size={10} className={today?.open ? 'text-emerald-500' : 'text-rose-500'} />
+                        <p className={`text-[10px] font-bold uppercase ${today?.open ? 'text-emerald-500' : 'text-rose-500'}`}>
+                          {today?.open ? `Oggi: ${today.from}–${today.to}${today.from2 ? ` | ${today.from2}–${today.to2}` : ''}` : 'Oggi: Chiuso'}
+                        </p>
+                      </div>
+                    </>
+                  );
+                })()}
                 <button 
                   onClick={() => {
                     setSettingsForm({
@@ -687,7 +721,7 @@ const PharmacyDashboard: React.FC = () => {
               <div className="p-4 bg-emerald-50 rounded-xl flex items-start space-x-3 border border-emerald-100">
                  <UserCheck className="text-emerald-600 shrink-0" size={18} />
                  <p className="text-[11px] font-semibold text-emerald-600 leading-relaxed italic">
-                    Inserisci l'email del paziente. Se è già registrato su Pharmavia, verrà collegato all'hub istantaneamente mantenendo tutti i suoi dati. Se è un nuovo utente, verrà creato un profilo temporaneo.
+                    Inserisci l'email del paziente. Se è già su PharmaVia, verrà collegato istantaneamente. Se è nuovo, riceverà automaticamente una <strong>email di invito brandizzata</strong> per creare la propria password e attivare l'account.
                  </p>
               </div>
 
@@ -713,20 +747,11 @@ const PharmacyDashboard: React.FC = () => {
                     </div>
                  </div>
 
-                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider ml-1">Numero di Telefono</label>
-                        <div className="relative">
-                            <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
-                            <input placeholder="+39..." value={provisionForm.phone} onChange={e => setProvisionForm({...provisionForm, phone: e.target.value})} className="w-full p-4 pl-12 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-emerald-500 transition-all" />
-                        </div>
-                    </div>
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider ml-1">Password Temporanea</label>
-                        <div className="relative">
-                            <Key className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
-                            <input type="password" placeholder="Min 6 caratteri" value={provisionForm.password} onChange={e => setProvisionForm({...provisionForm, password: e.target.value})} className="w-full p-4 pl-12 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-emerald-500 transition-all" />
-                        </div>
+                 <div className="space-y-2">
+                    <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider ml-1">Numero di Telefono</label>
+                    <div className="relative">
+                        <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
+                        <input placeholder="+39..." value={provisionForm.phone} onChange={e => setProvisionForm({...provisionForm, phone: e.target.value})} className="w-full p-4 pl-12 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-emerald-500 transition-all" />
                     </div>
                  </div>
 
@@ -775,9 +800,8 @@ const PharmacyDashboard: React.FC = () => {
                  </div>
                  <div className="space-y-2">
                     <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider ml-1">Orari di Apertura</label>
-                    <div className="relative">
-                       <Clock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                       <input placeholder="es: Lun-Ven 08:30-19:30" value={settingsForm.openingHours} onChange={e => setSettingsForm({...settingsForm, openingHours: e.target.value})} className="w-full p-4 pl-12 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-emerald-500 transition-all" />
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                       <HoursEditor value={settingsForm.openingHours} onChange={v => setSettingsForm({...settingsForm, openingHours: v})} />
                     </div>
                  </div>
                  
@@ -874,5 +898,70 @@ const OverviewCard = ({ icon: Icon, label, value, color, isDarkMode, onClick }: 
      <div className="space-y-1"><p className="text-[11px] font-bold uppercase text-slate-400 tracking-wider">{label}</p><p className={`text-3xl font-display font-extrabold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{value}</p></div>
   </div>
 );
+
+const HoursEditor: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
+  const hours = parseHoursData(value);
+  const set = (day: DayKey, field: keyof DayHours, val: any) =>
+    onChange(JSON.stringify({ ...hours, [day]: { ...hours[day], [field]: val } }));
+  const addSlot = (day: DayKey) =>
+    onChange(JSON.stringify({ ...hours, [day]: { ...hours[day], from2: '15:30', to2: '19:30' } }));
+  const removeSlot = (day: DayKey) => {
+    const d = hours[day];
+    onChange(JSON.stringify({ ...hours, [day]: { open: d.open, from: d.from, to: d.to } }));
+  };
+  return (
+    <div className="space-y-1.5">
+      {WEEK_DAYS.map(({ key, label }) => {
+        const d = hours[key];
+        const hasSlot2 = d.from2 != null;
+        return (
+          <div key={key} className="space-y-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[10px] font-black uppercase text-slate-400 w-7 shrink-0">{label}</span>
+              <button
+                type="button"
+                onClick={() => set(key, 'open', !d.open)}
+                className={`w-[58px] shrink-0 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${d.open ? 'bg-emerald-500/15 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}
+              >
+                {d.open ? 'Aperto' : 'Chiuso'}
+              </button>
+              {d.open ? (
+                <>
+                  <div className="flex items-center gap-1 flex-1 min-w-0">
+                    <input type="time" value={d.from} onChange={e => set(key, 'from', e.target.value)}
+                      className="flex-1 min-w-0 p-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold outline-none focus:border-emerald-500" />
+                    <span className="text-slate-300 text-xs shrink-0">→</span>
+                    <input type="time" value={d.to} onChange={e => set(key, 'to', e.target.value)}
+                      className="flex-1 min-w-0 p-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold outline-none focus:border-emerald-500" />
+                  </div>
+                  {!hasSlot2 && (
+                    <button type="button" onClick={() => addSlot(key)} title="Aggiungi secondo orario"
+                      className="shrink-0 w-5 h-5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xs font-black hover:bg-emerald-500/20 hover:text-emerald-600 transition-all">+</button>
+                  )}
+                </>
+              ) : (
+                <span className="text-[10px] text-slate-300 italic">—</span>
+              )}
+            </div>
+            {d.open && hasSlot2 && (
+              <div className="flex items-center gap-2 min-w-0 pl-9">
+                <span className="text-[9px] font-black text-slate-300 shrink-0 w-[58px] text-center">pausa</span>
+                <div className="flex items-center gap-1 flex-1 min-w-0">
+                  <input type="time" value={d.from2 || ''} onChange={e => set(key, 'from2', e.target.value)}
+                    className="flex-1 min-w-0 p-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold outline-none focus:border-emerald-500" />
+                  <span className="text-slate-300 text-xs shrink-0">→</span>
+                  <input type="time" value={d.to2 || ''} onChange={e => set(key, 'to2', e.target.value)}
+                    className="flex-1 min-w-0 p-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold outline-none focus:border-emerald-500" />
+                </div>
+                <button type="button" onClick={() => removeSlot(key)} title="Rimuovi secondo orario"
+                  className="shrink-0 w-5 h-5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xs font-black hover:bg-rose-500/20 hover:text-rose-500 transition-all">−</button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 export default PharmacyDashboard;

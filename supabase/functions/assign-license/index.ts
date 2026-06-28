@@ -32,7 +32,7 @@ serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}))
-    const { action, patientEmail, licenseId, name, phone, password, taxCode, role } = body
+    const { action, patientEmail, licenseId, name, phone, password, taxCode, role, address, lat, lng, website, openingHours, totalLicenses } = body
 
     const { data: adminProfile, error: profileError } = await supabaseClient
       .from('profiles')
@@ -48,34 +48,52 @@ serve(async (req) => {
     if (action === 'assign-license') {
       if (!patientEmail) throw new Error("EMAIL PAZIENTE OBBLIGATORIA")
       const email = patientEmail.toLowerCase().trim()
-      
+      const { loyaltyCardNumber } = body
+      const normalizedName = (name || 'Nuovo Paziente').trim()
+      const firstName = normalizedName.split(/\s+/)[0] || 'Utente'
+
       const { data: existingLicense } = await supabaseClient
         .from('licenses')
         .select('id')
         .eq('pharmacy_id', myPharmacyId)
         .eq('patient_email', email)
         .maybeSingle()
-      
+
       if (existingLicense) throw new Error("LICENZA GIÀ ATTIVA PER QUESTO UTENTE")
 
       const { data: phData, error: phFetchError } = await supabaseClient
         .from('pharmacies')
-        .select('total_licenses, used_licenses')
+        .select('total_licenses, used_licenses, name')
         .eq('id', myPharmacyId)
         .single()
 
       if (phFetchError) throw new Error("ERRORE DATI FARMACIA")
       if (phData.used_licenses >= phData.total_licenses) throw new Error("LIMITE LICENZE RAGGIUNTO")
 
-      let targetUserId = null;
-      if (password) {
-        const { data: newAuthUser, error: createAuthError } = await supabaseClient.auth.admin.createUser({
-          email: email,
-          password: password,
-          email_confirm: true,
-          user_metadata: { full_name: name || 'Nuovo Paziente' }
-        });
-        if (!createAuthError) targetUserId = newAuthUser.user?.id;
+      // Check if user already has a profile (existing PharmaVia user)
+      const { data: existingProfile } = await supabaseClient
+        .from('profiles')
+        .select('id, role, name, phone, tax_code, loyalty_card_number')
+        .eq('email', email)
+        .maybeSingle()
+
+      let targetUserId: string | null = existingProfile?.id || null
+
+      // For new users: send a branded invite email so the user sets their own password
+      if (!targetUserId) {
+        const { data: inviteData, error: inviteError } = await supabaseClient.auth.admin.inviteUserByEmail(email, {
+          data: {
+            full_name: normalizedName,
+            first_name: firstName,
+            pharmacy_name: phData.name,
+            created_at_iso: new Date().toISOString()
+          }
+        })
+        if (inviteData?.user) {
+          targetUserId = inviteData.user.id
+        } else if (inviteError) {
+          console.error("Invite error:", inviteError.message)
+        }
       }
 
       const { data: newLic, error: insertError } = await supabaseClient
@@ -83,28 +101,36 @@ serve(async (req) => {
         .insert([{ pharmacy_id: myPharmacyId, patient_email: email }])
         .select()
         .single()
-      
+
       if (insertError) throw new Error("CREAZIONE LICENZA FALLITA")
 
+      // Preserve existing role for CAREGIVER / admin accounts
+      let newRole = 'HUB_PATIENT'
+      if (existingProfile?.role === 'CAREGIVER') newRole = 'CAREGIVER'
+      else if (existingProfile?.role === 'PHARMACY_ADMIN' || existingProfile?.role === 'SUPER_ADMIN') {
+        newRole = existingProfile.role
+      }
+
       const profileData: any = {
-        email: email,
-        name: name || 'Nuovo Paziente',
-        phone: phone || null,
-        tax_code: taxCode || null,
-        role: role || 'HUB_PATIENT',
+        email,
+        name: normalizedName !== 'Nuovo Paziente' ? normalizedName : (existingProfile?.name || 'Nuovo Paziente'),
+        phone: phone || existingProfile?.phone || null,
+        tax_code: taxCode || existingProfile?.tax_code || null,
+        loyalty_card_number: loyaltyCardNumber || existingProfile?.loyalty_card_number || null,
+        role: newRole,
         pharmacy_id: myPharmacyId,
-        status: 'active'
-      };
-      if (targetUserId) profileData.id = targetUserId;
+        status: 'active',
+        registration_status: targetUserId ? 'invited' : 'provisioned'
+      }
+      if (targetUserId) profileData.id = targetUserId
 
       const { error: upsertError } = await supabaseClient
         .from('profiles')
-        .upsert(profileData, { onConflict: 'email' });
-      
-      if (upsertError) console.error("Profile Upsert Error:", upsertError);
+        .upsert(profileData, { onConflict: 'email' })
+      if (upsertError) console.error("Profile Upsert Error:", upsertError)
 
-      return new Response(JSON.stringify({ success: true, license: newLic }), { 
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+      return new Response(JSON.stringify({ success: true, license: newLic }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
 
@@ -120,11 +146,80 @@ serve(async (req) => {
       return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
-    return new Response(JSON.stringify({ error: 'AZIONE NON VALIDA' }), { status: 400, headers: corsHeaders })
+    if (action === 'provision-pharmacy') {
+      if (adminProfile.role !== 'SUPER_ADMIN') throw new Error("NON AUTORIZZATO")
+      if (!patientEmail) throw new Error("EMAIL ADMIN OBBLIGATORIA")
+      if (!name) throw new Error("NOME FARMACIA OBBLIGATORIO")
+      const email = patientEmail.toLowerCase().trim()
+      const normalizedName = name.trim()
+      const firstName = normalizedName.split(/\s+/)[0] || 'Admin'
+      const tempPharmacyId = crypto.randomUUID()
+
+      // 1. Invite pharmacy admin first — this creates the auth user immediately
+      //    (DB trigger will create the profile row from user_metadata)
+      const { data: inviteData, error: inviteError } = await supabaseClient.auth.admin.inviteUserByEmail(email, {
+        data: {
+          full_name: normalizedName,
+          first_name: firstName,
+          pharmacy_name: normalizedName,
+          role: 'PHARMACY_ADMIN',
+          pharmacy_id: tempPharmacyId,
+          created_at_iso: new Date().toISOString()
+        }
+      })
+      if (inviteError) throw new Error("ERRORE INVITO ADMIN: " + inviteError.message)
+
+      const adminUserId = inviteData.user?.id
+      if (!adminUserId) throw new Error("ERRORE: ID ADMIN NON RICEVUTO")
+
+      // 2. Ensure the profile row exists with the correct role & pharmacy_id
+      //    (The trigger may have already created it; upsert is safe either way)
+      const { error: profError } = await supabaseClient.from('profiles').upsert({
+        id: adminUserId,
+        email,
+        name: normalizedName,
+        role: 'PHARMACY_ADMIN',
+        pharmacy_id: tempPharmacyId,
+        status: 'active',
+        registration_status: 'invited'
+      }, { onConflict: 'id' })
+      if (profError) {
+        await supabaseClient.auth.admin.deleteUser(adminUserId)
+        throw new Error("ERRORE PROFILO: " + profError.message)
+      }
+
+      // 3. Now create pharmacy with a real admin_id (NOT NULL FK constraint satisfied)
+      const { error: phError } = await supabaseClient
+        .from('pharmacies')
+        .insert({
+          id: tempPharmacyId,
+          name: normalizedName,
+          address: (address || '').trim(),
+          lat: parseFloat(String(lat)) || 0,
+          lng: parseFloat(String(lng)) || 0,
+          total_licenses: Math.max(10, parseInt(String(totalLicenses)) || 50),
+          used_licenses: 0,
+          phone: phone || '',
+          website: website || '',
+          opening_hours: openingHours || '',
+          admin_id: adminUserId
+        })
+      if (phError) {
+        await supabaseClient.auth.admin.deleteUser(adminUserId)
+        throw new Error("ERRORE CREAZIONE FARMACIA: " + phError.message)
+      }
+
+      return new Response(JSON.stringify({ success: true, pharmacyId: tempPharmacyId }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      })
+    }
+
+    return new Response(JSON.stringify({ success: false, error: 'AZIONE NON VALIDA' }), { status: 200, headers: corsHeaders })
   } catch (err: any) {
     console.error("Deno Edge Function Error:", err.message);
-    return new Response(JSON.stringify({ error: err.message.toUpperCase() }), { 
-      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+    // Return 200 so supabase-js exposes the body; the store checks data.success
+    return new Response(JSON.stringify({ success: false, error: err.message.toUpperCase() }), {
+      status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     })
   }
 })

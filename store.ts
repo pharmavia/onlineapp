@@ -17,6 +17,12 @@ import { CASE_STUDIES } from './data/caseStudies';
 
 const DAY_MAP = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
 
+const extractFirstName = (fullName?: string | null): string => {
+  const normalized = (fullName || '').trim();
+  if (!normalized) return 'Utente';
+  return normalized.split(/\s+/)[0];
+};
+
 export interface HubRequest {
   id: string;
   patientId: string;
@@ -92,7 +98,7 @@ interface PharmaviaState {
   deleteConnection: (caregiverId: string) => Promise<void>;
   sendConnectionRequest: (patientCode: string, fromRegistration?: boolean) => Promise<{ success: boolean; error?: string }>;
 
-  createPharmacy: (name: string, addr: string, email: string, pass: string, lic: number, lat: number, lng: number, phone: string, website: string, openingHours?: string) => Promise<{id: string}>;
+  createPharmacy: (name: string, addr: string, email: string, lic: number, lat: number, lng: number, phone: string, website: string, openingHours?: string) => Promise<{id: string}>;
   updatePharmacy: (id: string, updates: Partial<PharmacyProfile>) => Promise<{ success: boolean; error?: string }>;
   suspendUser: (userId: string, isSuspended: boolean) => Promise<void>;
   suspendPharmacy: (id: string, isSuspended: boolean) => Promise<void>;
@@ -112,7 +118,7 @@ interface PharmaviaState {
   getDosesForDate: (dateStr: string, patientId: string) => Dose[];
   updateRefillStatus: (id: string, status: RefillRequest['status']) => Promise<void>;
   deleteRefillRequest: (id: string) => Promise<void>;
-  assignLicense: (pharmacyId: string, email: string, name: string, password: string, phone: string, taxCode: string, loyaltyCardNumber?: string) => Promise<{ success: boolean; error?: string }>;
+  assignLicense: (pharmacyId: string, email: string, name: string, phone: string, taxCode: string, loyaltyCardNumber?: string) => Promise<{ success: boolean; error?: string }>;
   revokeLicense: (licenseId: string) => Promise<{ success: boolean; error?: string }>;
   
   approveHubAccess: (requestId: string) => Promise<void>;
@@ -702,7 +708,15 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           const { data, error } = await supabase.auth.signUp({
             email: cleanEmail,
             password,
-            options: { data: { name, full_name: name, role } }
+            options: {
+              data: {
+                name,
+                full_name: name,
+                first_name: extractFirstName(name),
+                role,
+                created_at_iso: new Date().toISOString()
+              }
+            }
           });
 
           if (error) {
@@ -1063,125 +1077,30 @@ export const usePharmaviaStore = create<PharmaviaState>()(
            throw error;
         }
       },
-      assignLicense: async (pharmacyId, email, name, password, phone, taxCode, loyaltyCardNumber) => {
+      assignLicense: async (pharmacyId, email, name, phone, taxCode, loyaltyCardNumber) => {
         set({ isInitialDataLoading: true });
         try {
-          const cleanEmail = email.toLowerCase().trim();
-          const cleanTaxCode = taxCode?.toUpperCase().trim();
-          
-          // 1. Check existing license for THIS pharmacy
-          const { data: existingLic } = await supabase
-            .from('licenses')
-            .select('id')
-            .eq('pharmacy_id', pharmacyId)
-            .eq('patient_email', cleanEmail)
-            .maybeSingle();
-          
-          if (existingLic) return { success: false, error: "LICENZA GIÀ ATTIVA PER QUESTO UTENTE" };
-
-          // 2. Check pharmacy capacity
-          const { data: phData } = await supabase
-            .from('pharmacies')
-            .select('total_licenses, used_licenses')
-            .eq('id', pharmacyId)
-            .single();
-          
-          if (!phData) return { success: false, error: "ERRORE DATI FARMACIA" };
-          if (phData.used_licenses >= phData.total_licenses) return { success: false, error: "LIMITE LICENZE RAGGIUNTO" };
-
-          // 3. Check if user already exists in profiles
-          const { data: existingProfile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('email', cleanEmail)
-            .maybeSingle();
-
-          let targetUserId = existingProfile?.id || null;
-
-          // 4. Create Auth User ONLY if they don't exist and password is provided
-          // IMPORTANT: signUp might trigger email confirmation requirement in Supabase.
-          // To allow instant login, the admin should disable "Confirm Email" in Supabase Auth settings.
-          if (!targetUserId && password) {
-            try {
-              const tempSupabase = getSupabaseNonPersistent();
-              const { data: authData, error: authError } = await tempSupabase.auth.signUp({
-                email: cleanEmail,
-                password: password,
-                options: { data: { full_name: name || 'Nuovo Paziente' } }
-              });
-              
-              if (authError) {
-                 if (authError.message.includes('already registered')) {
-                    // User exists in Auth but not in Profiles - try to get ID if possible
-                    // (Wait, we can't easily get ID without logging in or using service role)
-               } else {
-                  throw authError;
-               }
+          // All logic (validation, invite email, profile upsert) runs in the Edge Function
+          // which has service-role access and can call auth.admin.inviteUserByEmail.
+          const { data, error } = await supabase.functions.invoke('assign-license', {
+            body: {
+              action: 'assign-license',
+              patientEmail: email.toLowerCase().trim(),
+              name: name || '',
+              phone: phone || '',
+              taxCode: taxCode?.toUpperCase().trim() || '',
+              loyaltyCardNumber: loyaltyCardNumber || ''
             }
-            if (authData?.user) targetUserId = authData.user.id;
-            } catch (signupError) {
-              console.error("Signup error during license assignment:", signupError);
-              // Continue even if signup fails - profile might exist without auth user
-            }
-          }
-
-          // 5. Create License record
-          const { error: licError } = await supabase
-            .from('licenses')
-            .insert([{ pharmacy_id: pharmacyId, patient_email: cleanEmail }]);
-          
-          if (licError) throw licError;
-
-          // 6. Determine new role
-          // - If they were BASE_PATIENT, they become HUB_PATIENT
-          // - If they were CAREGIVER, they stay CAREGIVER (but get pharmacy_id)
-          // - If they are new, they become HUB_PATIENT
-          let newRole = UserRole.HUB_PATIENT;
-          if (existingProfile) {
-            if (existingProfile.role === UserRole.CAREGIVER) {
-              newRole = UserRole.CAREGIVER;
-            } else if (existingProfile.role === UserRole.PHARMACY_ADMIN || existingProfile.role === UserRole.SUPER_ADMIN) {
-              newRole = existingProfile.role as any;
-            }
-          }
-
-          // 7. Upsert Profile
-          // We use email as the primary conflict target to ensure we update by email if ID is missing
-          const profileData: any = {
-            email: cleanEmail,
-            name: name || existingProfile?.name || 'Paziente Hub',
-            phone: phone || existingProfile?.phone || null,
-            tax_code: taxCode || existingProfile?.tax_code || null,
-            role: newRole,
-            pharmacy_id: pharmacyId,
-            status: 'active',
-            loyalty_card_number: loyaltyCardNumber || existingProfile?.loyalty_card_number || null,
-            registration_status: password ? 'active' : (existingProfile?.registration_status || 'provisioned')
-          };
-
-          if (targetUserId) {
-            profileData.id = targetUserId;
-          } else if (!existingProfile) {
-            // New user without password yet (placeholder)
-            profileData.registration_status = 'provisioned';
-          }
-
-          const { error: profError } = await supabase
-            .from('profiles')
-            .upsert(profileData, { onConflict: 'email' });
-          
-          if (profError) {
-            // Log only basic info, avoiding data leakage
-            console.error("Profile sync issue encountered");
-            // Try updating by email if upsert fails on conflict
-             await supabase.from('profiles').update(profileData).eq('email', cleanEmail);
-          }
-
+          });
+          if (error) throw new Error(error.message || 'Errore durante l\'attivazione');
+          if (!data?.success) throw new Error(data?.error || 'Errore durante l\'attivazione');
           await get().fetchInitialData();
           return { success: true };
         } catch (err: any) {
           console.error("License assignment error");
-          return { success: false, error: 'Errore durante l\'attivazione' };
+          return { success: false, error: err.message || 'Errore durante l\'attivazione' };
+        } finally {
+          set({ isInitialDataLoading: false });
         }
       },
        revokeLicense: async (licenseId) => {
@@ -1454,64 +1373,27 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           type: 'system'
         });
       },
-      createPharmacy: async (name, addr, email, pass, lic, lat, lng, phone, website, openingHours) => {
-        const cleanEmail = email.toLowerCase().trim();
-        const tempPharmacyId = crypto.randomUUID();
-        
-        // console.log("Starting Pharmacy Provisioning:", cleanEmail); // Removed for privacy
-
-        // 1. Create Auth User with full metadata in one shot
-        const { data: authData, error: authError } = await supabase.auth.signUp({ 
-          email: cleanEmail, 
-          password: pass,
-          options: { 
-            data: { 
-              full_name: name.trim(), 
-              role: UserRole.PHARMACY_ADMIN,
-              pharmacy_id: tempPharmacyId
-            } 
+      createPharmacy: async (name, addr, email, lic, lat, lng, phone, website, openingHours) => {
+        // All auth creation + profile setup runs in the Edge Function (service role)
+        // so pharmacy admins receive a branded invite email and set their own password.
+        const { data, error } = await supabase.functions.invoke('assign-license', {
+          body: {
+            action: 'provision-pharmacy',
+            patientEmail: email.toLowerCase().trim(),
+            name: name.trim(),
+            address: addr.trim(),
+            lat,
+            lng,
+            phone: phone?.trim() || '',
+            website: website?.trim() || '',
+            openingHours: openingHours || '',
+            totalLicenses: lic
           }
         });
-        
-        if (authError) throw authError;
-        if (!authData.user) throw new Error("ERRORE CREAZIONE AUTH");
-
-        const targetUserId = authData.user.id;
-
-        // 2. Create Pharmacy Record with the pre-generated ID
-        const { error: phError } = await supabase.from('pharmacies').insert({
-          id: tempPharmacyId,
-          name: name.trim(), 
-          address: addr.trim(), 
-          total_licenses: Math.max(10, lic), 
-          used_licenses: 0, 
-          lat: parseFloat(String(lat)) || 0, 
-          lng: parseFloat(String(lng)) || 0, 
-          phone: phone?.trim() || '', 
-          website: website?.trim() || '', 
-          opening_hours: openingHours?.trim() || '', 
-          admin_id: targetUserId
-        });
-        
-        if (phError) {
-          console.error("Pharmacy Record Error:", phError);
-          throw phError;
-        }
-
-        // 3. Force profile sync as a fallback
-        // Even though the trigger handles it, explicitly setting it ensures consistency
-        const { error: finalProfileError } = await supabase.from('profiles').update({
-          role: UserRole.PHARMACY_ADMIN,
-          pharmacy_id: tempPharmacyId,
-          registration_status: 'provisioned'
-        }).eq('id', targetUserId);
-        
-        if (finalProfileError) {
-          console.warn("Manual Profile Link Warning:", finalProfileError.message);
-        }
-        
+        if (error) throw new Error(error.message || 'Errore provisioning farmacia');
+        if (!data?.success) throw new Error(data?.error || 'Errore provisioning farmacia');
         await get().fetchInitialData();
-        return { id: tempPharmacyId };
+        return { id: data.pharmacyId };
       },
       updatePharmacy: async (id, updates) => {
         const dbUpdates: any = {};

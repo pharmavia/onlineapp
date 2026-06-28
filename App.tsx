@@ -4,8 +4,20 @@ import { usePharmaviaStore } from './store';
 import Onboarding from './screens/Onboarding';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { UserRole, DoseStatus } from './types';
+import type { UserProfile } from './types';
 import { Loader2, Heart, Sparkles, Lock, Check, Bell, X, ShieldAlert } from 'lucide-react';
 import { format, differenceInMinutes } from 'date-fns';
+import { supabase } from './supabaseClient';
+
+// Capture URL token type before Supabase processes and removes it from the URL.
+// Must be module-level so it runs before any React rendering.
+const _initialUrlAuthType = (() => {
+  if (typeof window === 'undefined') return 'none' as const;
+  const all = window.location.hash + window.location.search;
+  if (all.includes('type=invite')) return 'invite' as const;
+  if (all.includes('type=recovery')) return 'recovery' as const;
+  return 'none' as const;
+})();
 
 // Lazy load screens for performance
 const Oggi = lazy(() => import('./screens/Oggi'));
@@ -35,6 +47,151 @@ const ScreenSkeleton = () => (
     </div>
   </div>
 );
+
+// ─── Set Password Screen (invite & password-recovery flows) ──────────────────
+const SetPassword: React.FC<{
+  type: 'invite' | 'recovery';
+  onComplete: () => void;
+}> = ({ type, onComplete }) => {
+  const { settings } = usePharmaviaStore();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (password !== confirm) { setError('LE PASSWORD NON COINCIDONO'); return; }
+    if (password.length < 8) { setError('MINIMO 8 CARATTERI'); return; }
+    setLoading(true);
+    try {
+      // Step 1: set the password — completes the invite/recovery token
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
+
+      // Step 2: get the now-active session
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session) throw new Error('Sessione non valida. Riprova.');
+
+      // Step 3: mark profile as active in the database
+      await supabase.from('profiles')
+        .update({ registration_status: 'active' })
+        .eq('id', session.user.id);
+
+      // Step 4: fetch full profile and set user as onboarded
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles').select('*').eq('id', session.user.id).single();
+      if (profileError || !profile) throw new Error('Profilo non trovato. Contatta il supporto.');
+
+      const userObj: UserProfile = {
+        id: profile.id,
+        name: profile.name || session.user.user_metadata?.full_name || 'Utente',
+        email: (profile.email || session.user.email || '').toLowerCase(),
+        role: profile.role as UserRole,
+        status: 'active',
+        registrationStatus: 'active',
+        subscriptionStatus: (profile.subscription_status || 'inactive') as any,
+        patientCode: profile.patient_code,
+        pharmacyId: profile.pharmacy_id,
+        phone: profile.phone,
+        taxCode: profile.tax_code,
+        avatarUrl: profile.avatar_url,
+        showIntro: profile.show_intro ?? true,
+        loyaltyCardNumber: profile.loyalty_card_number,
+      };
+      usePharmaviaStore.setState({ onboarded: true, currentUser: userObj, showIntro: userObj.showIntro });
+      onComplete();
+    } catch (err: any) {
+      setError(err.message?.toUpperCase() || 'ERRORE. RIPROVA.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const dark = settings.isDarkMode;
+  return (
+    <div className={`h-screen flex flex-col items-center justify-center p-8 transition-colors duration-500 ${
+      dark ? 'bg-[#041a11] text-white' : 'bg-[#f8fafc] text-slate-900'
+    }`}>
+      <div className="w-full max-w-sm space-y-8 animate-in fade-in slide-in-from-bottom duration-700">
+        <div className="flex flex-col items-center space-y-4">
+          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center shadow-xl rotate-3 ${
+            type === 'invite' ? 'bg-emerald-500 shadow-emerald-500/30' : 'bg-amber-500 shadow-amber-500/30'
+          }`}>
+            {type === 'invite'
+              ? <Sparkles size={32} className="text-white" />
+              : <Lock size={32} className="text-white" />}
+          </div>
+          <h1 className="text-4xl font-black tracking-tighter">Pharma<span className="text-emerald-500">via</span></h1>
+          <p className="text-[10px] font-black uppercase tracking-[0.3em] opacity-40">
+            {type === 'invite' ? 'Attivazione Account' : 'Reimposta Password'}
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <h2 className="text-2xl font-black tracking-tight">
+              {type === 'invite' ? 'Benvenuto in PharmaVia!' : 'Nuova Password'}
+            </h2>
+            <p className={`text-[11px] font-medium leading-relaxed ${
+              dark ? 'text-white/50' : 'text-slate-500'
+            }`}>
+              {type === 'invite'
+                ? 'Scegli una password sicura per attivare il tuo account.'
+                : 'Scegli una nuova password sicura (minimo 8 caratteri).'}
+            </p>
+          </div>
+
+          {error && (
+            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-500 font-bold text-center uppercase text-[10px] animate-pulse">
+              {error}
+            </div>
+          )}
+
+          <div className="relative">
+            <Lock className={`absolute left-4 top-1/2 -translate-y-1/2 ${
+              dark ? 'text-white/20' : 'text-slate-300'
+            }`} size={18} />
+            <input
+              type="password"
+              placeholder="Nuova password (min. 8 caratteri)"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              className={`w-full p-4 pl-11 rounded-xl border-2 font-bold outline-none focus:border-emerald-500 transition-all ${
+                dark ? 'bg-emerald-950/20 border-emerald-900/30 text-white' : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            />
+          </div>
+          <div className="relative">
+            <Check className={`absolute left-4 top-1/2 -translate-y-1/2 ${
+              dark ? 'text-white/20' : 'text-slate-300'
+            }`} size={18} />
+            <input
+              type="password"
+              placeholder="Conferma password"
+              value={confirm}
+              onChange={e => setConfirm(e.target.value)}
+              className={`w-full p-4 pl-11 rounded-xl border-2 font-bold outline-none focus:border-emerald-500 transition-all ${
+                dark ? 'bg-emerald-950/20 border-emerald-900/30 text-white' : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading || !password || !confirm}
+            className="w-full py-5 bg-emerald-500 text-white rounded-xl font-black text-lg shadow-xl shadow-emerald-500/20 active:scale-95 disabled:opacity-40 transition-all flex items-center justify-center gap-2"
+          >
+            {loading
+              ? <Loader2 className="animate-spin" size={20} />
+              : <span>{type === 'invite' ? 'Attiva il Mio Account' : 'Salva Nuova Password'}</span>}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
 
 const queryClient = new QueryClient();
 
@@ -67,11 +224,56 @@ const App: React.FC = () => {
     usePharmaviaStore.setState({ isInitialDataLoading: false });
   }, []);
 
+  // ── Invite / recovery link handler ────────────────────────────────────────
+  // Supabase processes the URL tokens asynchronously (especially PKCE flow).
+  // We wait for the session to be ready, then show the SetPassword screen.
+  useEffect(() => {
+    if (_initialUrlAuthType !== 'none') {
+      // Immediate check — implicit flow already processed before React mounted
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session) {
+          setAuthFlowSession(session);
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      });
+      // Also subscribe in case PKCE code exchange hasn't finished yet.
+      // PASSWORD_RECOVERY is the specific event Supabase fires for type=recovery links.
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'PASSWORD_RECOVERY') && session) {
+          setAuthFlowSession(session);
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      });
+      return () => subscription.unsubscribe();
+    }
+    // Fallback: user refreshed the page after clicking the invite link.
+    // URL tokens are gone but the Supabase session is still in localStorage.
+    // Detect this by checking for a session where registration_status is still 'invited'.
+    if (!onboarded) {
+      supabase.auth.getSession().then(async ({ data: { session } }) => {
+        if (!session) return;
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('registration_status')
+          .eq('id', session.user.id)
+          .single();
+        if (profile?.registration_status === 'invited') {
+          setAuthFlowType('invite');
+          setAuthFlowSession(session);
+        }
+      });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const [resetPass, setResetPass] = useState('');
   const [resetConfirm, setResetConfirm] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState('');
   const [resetSuccess, setResetSuccess] = useState(false);
+
+  // Auth flow state for invite/recovery email links
+  const [authFlowType, setAuthFlowType] = useState<'none' | 'invite' | 'recovery'>(_initialUrlAuthType);
+  const [authFlowSession, setAuthFlowSession] = useState<any>(null);
 
   const syncRef = useRef(false);
   const notifiedDosesRef = useRef<Set<string>>(new Set());
@@ -233,6 +435,24 @@ const App: React.FC = () => {
   // Public routes accessible even without login
   const publicTabs = ['legal', 'support', 'about'];
   const isPublicRoute = publicTabs.includes(activeTab);
+
+  // ── Invite / recovery flow (must come before the Onboarding check) ─────────
+  if (authFlowType !== 'none' && !onboarded) {
+    if (!authFlowSession) {
+      // Still waiting for Supabase to complete the token exchange
+      return (
+        <div className={`h-screen flex flex-col items-center justify-center space-y-6 transition-colors duration-500 ${
+          settings.isDarkMode ? 'bg-[#041a11]' : 'bg-[#f8fafc]'
+        }`}>
+          <Loader2 size={40} className="text-emerald-500 animate-spin" />
+          <p className={`text-[11px] font-black uppercase tracking-[0.4em] opacity-30 ${
+            settings.isDarkMode ? 'text-emerald-500' : 'text-slate-400'
+          }`}>Verifica in corso...</p>
+        </div>
+      );
+    }
+    return <SetPassword type={authFlowType} onComplete={() => setAuthFlowType('none')} />;
+  }
 
   if ((!onboarded || !currentUser?.id) && !isPublicRoute) {
     return <Onboarding />;

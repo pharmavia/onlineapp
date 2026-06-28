@@ -7,6 +7,21 @@ import {
 } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 
+// ── Opening Hours display helpers ─────────────────────────────────────────────
+type DayKey = 'lun'|'mar'|'mer'|'gio'|'ven'|'sab'|'dom';
+interface DayHours { open: boolean; from: string; to: string; from2?: string; to2?: string; }
+const TODAY_KEY = (['dom','lun','mar','mer','gio','ven','sab'] as DayKey[])[new Date().getDay()];
+const getTodayHours = (raw?: string | null): DayHours | null => {
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(raw);
+    if (p && typeof p === 'object' && 'lun' in p)
+      return (p as Record<DayKey, DayHours>)[TODAY_KEY] ?? null;
+  } catch {}
+  return null;
+};
+// ─────────────────────────────────────────────────────────────────────────────
+
 const Farmacie: React.FC = () => {
   const { settings, pharmacies, currentUser, connectToPharmacy, unlinkPharmacy, hubRequests, updateSettings, setToast } = usePharmaviaStore();
   const [searchTerm, setSearchTerm] = useState('');
@@ -276,12 +291,25 @@ const Farmacie: React.FC = () => {
                         <MapPin size={10} className="text-emerald-500" />
                         <p className="text-[10px] font-bold uppercase truncate">{dist ? `${dist.toFixed(1)} km • ` : ''}{p.address}</p>
                       </div>
-                      {p.opening_hours && (
-                        <div className="flex items-center space-x-2 mt-1 opacity-60">
-                          <Clock size={10} className="text-emerald-500" />
-                          <p className="text-[10px] font-black uppercase text-emerald-500">{p.opening_hours}</p>
-                        </div>
-                      )}
+                      {p.openingHours && (() => {
+                        const todayH = getTodayHours(p.openingHours);
+                        if (!todayH) return (
+                          <div className="flex items-center space-x-2 mt-1 opacity-60">
+                            <Clock size={10} className="text-emerald-500" />
+                            <p className="text-[10px] font-black uppercase text-emerald-500 truncate">{p.openingHours}</p>
+                          </div>
+                        );
+                        return (
+                          <div className={`inline-flex items-center space-x-1.5 mt-1.5 px-2 py-0.5 rounded-lg ${todayH.open ? 'bg-emerald-500/10' : 'bg-rose-500/10'}`}>
+                            <Clock size={9} className={todayH.open ? 'text-emerald-500' : 'text-rose-500'} />
+                            <p className={`text-[10px] font-black uppercase ${todayH.open ? 'text-emerald-500' : 'text-rose-500'}`}>
+                              {todayH.open
+                                ? `Oggi: ${todayH.from}–${todayH.to}${todayH.from2 ? ` | ${todayH.from2}–${todayH.to2}` : ''}`
+                                : 'Oggi: Chiuso'}
+                            </p>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                   <div className="shrink-0">
