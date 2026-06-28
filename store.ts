@@ -1438,7 +1438,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       },
       forgetAccount: (email) => set(prev => ({ savedAccounts: prev.savedAccounts.filter(a => a.email !== email) })),
       forgotPassword: async (email) => {
-        const { error } = await supabase.auth.resetPasswordForEmail(email);
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin
+        });
         return { success: !error, error: error?.message };
       },
       seedDemoData: (caseIndex: number) => {

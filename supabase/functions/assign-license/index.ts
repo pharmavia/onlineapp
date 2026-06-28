@@ -16,6 +16,9 @@ serve(async (req) => {
 
   const supabaseUrl = (globalThis as any).Deno.env.get('SUPABASE_URL') ?? ''
   const supabaseServiceKey = (globalThis as any).Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+  // SITE_URL must be set as an Edge Function secret (supabase secrets set SITE_URL=https://...)
+  // so invite and recovery email links redirect to the deployed app, not Supabase's default.
+  const siteUrl = (globalThis as any).Deno.env.get('SITE_URL') ?? ''
   const supabaseClient = createClient(supabaseUrl, supabaseServiceKey)
 
   try {
@@ -82,6 +85,7 @@ serve(async (req) => {
       // For new users: send a branded invite email so the user sets their own password
       if (!targetUserId) {
         const { data: inviteData, error: inviteError } = await supabaseClient.auth.admin.inviteUserByEmail(email, {
+          redirectTo: siteUrl || undefined,
           data: {
             full_name: normalizedName,
             first_name: firstName,
@@ -158,6 +162,7 @@ serve(async (req) => {
       // 1. Invite pharmacy admin first — this creates the auth user immediately
       //    (DB trigger will create the profile row from user_metadata)
       const { data: inviteData, error: inviteError } = await supabaseClient.auth.admin.inviteUserByEmail(email, {
+        redirectTo: siteUrl || undefined,
         data: {
           full_name: normalizedName,
           first_name: firstName,
