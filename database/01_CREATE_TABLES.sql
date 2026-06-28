@@ -233,26 +233,21 @@ CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 -- ================================================================
 -- Returns TRUE when the calling user has role SUPER_ADMIN.
 --
--- IMPORTANT: reads auth.users, NOT public.profiles.
--- Reading profiles here would cause "infinite recursion detected
--- in policy for relation profiles" because this function is called
--- from inside a profiles RLS policy.
+-- Uses auth.jwt() ONLY — zero table reads.
+-- Reading public.profiles here (even with SECURITY DEFINER) would
+-- cause "infinite recursion detected in policy for relation profiles"
+-- because this function is invoked from inside a profiles RLS policy.
 CREATE OR REPLACE FUNCTION public.is_super_admin()
 RETURNS BOOLEAN
-LANGUAGE plpgsql
+LANGUAGE sql
+STABLE
 SECURITY DEFINER
-SET search_path = auth, public
+SET search_path = public
 AS $$
-BEGIN
-  RETURN EXISTS (
-    SELECT 1 FROM auth.users
-    WHERE id = auth.uid()
-    AND (
-      raw_app_meta_data->>'role' = 'SUPER_ADMIN'
-      OR raw_user_meta_data->>'role'  = 'SUPER_ADMIN'
-    )
-  );
-END;
+  SELECT COALESCE(
+    (auth.jwt() -> 'app_metadata' ->> 'role') = 'SUPER_ADMIN',
+    false
+  )
 $$;
 
 -- find_patient_by_code: used by caregivers to pair with a patient.

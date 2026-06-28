@@ -1,16 +1,13 @@
 -- ================================================================
 -- PHARMAVIA - SCRIPT 5: SECURITY HARDENING & RLS FIXES
 -- ================================================================
--- ⚠️  EXISTING INSTALLS ONLY: Run this on databases created before
---     2026-06-28. For fresh setups, scripts 01–03 already include
---     all these fixes — do NOT run this script on a new database.
--- Safe to re-run: all policies are dropped before recreating.
+-- ⚠️  SUPERSEDED: Run 07_DEFINITIVE_SUPER_ADMIN_FIX.sql instead.
+--     Script 5 used is_super_admin() reading public.profiles which
+--     caused "INFINITE RECURSION IN POLICY FOR RELATION profiles".
+--     Script 7 fixes this permanently.
 --
--- FIXES (now consolidated into 01_CREATE_TABLES.sql + 02_ENABLE_RLS_POLICIES.sql):
---   1. SUPER_ADMIN bypass for all tables (admin dashboard was seeing 0 data)
---   2. Patient code lookup policy (caregiver pairing was always failing)
---   3. Pharmacy admin can update licensed patient profiles (hub approval/revoke was failing)
---   4. handle_new_user trigger now copies pharmacy_id from signup metadata
+-- For EXISTING installs: run 06 then 07 (or just 07, it is a superset).
+-- For FRESH installs: scripts 01–04 already include all fixes.
 -- ================================================================
 
 -- ================================================================

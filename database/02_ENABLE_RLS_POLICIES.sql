@@ -128,15 +128,22 @@ FOR UPDATE USING (auth.uid() = id);
 CREATE POLICY profiles_delete ON public.profiles
 FOR DELETE USING (auth.uid() = id);
 
--- SUPER_ADMIN full access (no recursive role check via is_super_admin())
+-- SUPER_ADMIN full access via inline JWT check (no function call on profiles
+-- avoids infinite recursion; is_super_admin() is safe on all other tables)
 CREATE POLICY profiles_super_admin_read ON public.profiles
-FOR SELECT USING (public.is_super_admin());
+FOR SELECT USING (
+  (auth.jwt() -> 'app_metadata' ->> 'role') = 'SUPER_ADMIN'
+);
 
 CREATE POLICY profiles_super_admin_update ON public.profiles
-FOR UPDATE USING (public.is_super_admin());
+FOR UPDATE USING (
+  (auth.jwt() -> 'app_metadata' ->> 'role') = 'SUPER_ADMIN'
+);
 
 CREATE POLICY profiles_super_admin_delete ON public.profiles
-FOR DELETE USING (public.is_super_admin());
+FOR DELETE USING (
+  (auth.jwt() -> 'app_metadata' ->> 'role') = 'SUPER_ADMIN'
+);
 
 -- NOTE: Patient-code lookup for caregiver pairing is handled by the
 -- public.find_patient_by_code() SECURITY DEFINER function in 01_CREATE_TABLES.sql.
