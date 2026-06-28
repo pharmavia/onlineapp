@@ -33,4 +33,7 @@ dist-ssr
 # Dev/AI artifacts — never commit these
 migrated_prompt_history/
 *.prompt_history*
+
+# Supabase CLI temp files
+supabase/.temp/
 *.sw?
