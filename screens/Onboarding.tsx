@@ -1,5 +1,5 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Heart, User, Users, ChevronRight, ArrowLeft, Loader2, ShieldCheck, Lock, Mail, ShieldAlert, BadgeCheck, Key, X, Check } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { UserRole } from '../types';
@@ -24,16 +24,23 @@ const Onboarding: React.FC = () => {
   const [success, setSuccess] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   
-  const [clickCount, setClickCount] = useState(0);
   const clickTimerRef = useRef<any>(null);
 
+  // Detect secret admin portal URL: ?portal=admin
+  // The URL param is stripped immediately so it never stays visible in the browser bar.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('portal') === 'admin') {
+      setMode('admin');
+      setError('');
+      // Remove query param from URL — leaves no trace once the page loads
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  // Logo click: navigate back to welcome from any sub-screen (no admin trigger)
   const handleLogoClick = () => {
-    if (mode === 'admin') { setMode('welcome'); return; }
-    const newCount = clickCount + 1;
-    setClickCount(newCount);
-    if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
-    if (newCount === 4) { setMode('admin'); setClickCount(0); setError(''); }
-    else { clickTimerRef.current = setTimeout(() => { setClickCount(0); }, 1500); }
+    if (mode !== 'welcome') { setMode('welcome'); setError(''); setSuccess(''); }
   };
 
   const speak = (text: string) => {
