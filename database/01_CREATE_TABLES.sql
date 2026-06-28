@@ -232,18 +232,25 @@ CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 -- HELPER FUNCTIONS (SECURITY DEFINER — bypasses RLS safely)
 -- ================================================================
 -- Returns TRUE when the calling user has role SUPER_ADMIN.
--- SECURITY DEFINER lets this read profiles without hitting the
--- profiles RLS policy (which would otherwise recurse infinitely).
+--
+-- IMPORTANT: reads auth.users, NOT public.profiles.
+-- Reading profiles here would cause "infinite recursion detected
+-- in policy for relation profiles" because this function is called
+-- from inside a profiles RLS policy.
 CREATE OR REPLACE FUNCTION public.is_super_admin()
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = auth, public
 AS $$
 BEGIN
   RETURN EXISTS (
-    SELECT 1 FROM public.profiles
-    WHERE id = auth.uid() AND role = 'SUPER_ADMIN'
+    SELECT 1 FROM auth.users
+    WHERE id = auth.uid()
+    AND (
+      raw_app_meta_data->>'role' = 'SUPER_ADMIN'
+      OR raw_user_meta_data->>'role'  = 'SUPER_ADMIN'
+    )
   );
 END;
 $$;

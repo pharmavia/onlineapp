@@ -34,7 +34,17 @@ BEGIN
     registration_status = 'active',
     show_intro         = false;
 
-  RAISE NOTICE 'Super admin profile created/updated for %', v_admin_email;
+  -- Tag the auth user's app_metadata so is_super_admin() can check
+  -- auth.users instead of profiles (avoids RLS infinite recursion).
+  UPDATE auth.users
+  SET raw_app_meta_data = jsonb_set(
+    COALESCE(raw_app_meta_data, '{}'::jsonb),
+    '{role}',
+    '"SUPER_ADMIN"'::jsonb
+  )
+  WHERE id = v_admin_id;
+
+  RAISE NOTICE 'Super admin profile and auth metadata set for %', v_admin_email;
 END $$;
 
 -- ----------------------------------------------------------------
@@ -47,11 +57,10 @@ WHERE role = 'SUPER_ADMIN';
 -- ================================================================
 -- LOGIN INSTRUCTIONS
 -- ================================================================
--- In the app, super admin login is behind a hidden panel:
---   1. On the welcome screen, tap the heart logo 4 times quickly
---   2. A "Master Access" panel appears
---   3. Enter:
---        Email:    your-admin@email.com
---        Password: (the password you set in Supabase)
---        PIN:      <your VITE_ADMIN_SECRET_PIN from Vercel/env>
+-- Navigate to:  https://onlineapp-lilac.vercel.app/?portal=admin
+-- The ?portal=admin param is stripped from the URL automatically.
+-- Enter:
+--   Email:    your-admin@email.com
+--   Password: (the password you set in Supabase)
+--   PIN:      (the ADMIN_SECRET_PIN you set in Supabase Edge Function Secrets)
 -- ================================================================
