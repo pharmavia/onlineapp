@@ -76,10 +76,19 @@ const Onboarding: React.FC = () => {
     setIsLoading(true);
     try {
       if (mode === 'admin') {
-        // Extra security layer: PIN check (Note: This is a UI-level gate for the demo/preview environment)
-        const secretPin = (import.meta as any).env.VITE_ADMIN_SECRET_PIN;
-        if (!secretPin || adminPin !== secretPin) {
-          setError("SECURITY PIN ERRATO");
+        // PIN is verified server-side via Edge Function — never stored in client bundle
+        try {
+          const { supabase } = await import('../supabaseClient');
+          const { data, error } = await supabase.functions.invoke('verify-admin-pin', {
+            body: { pin: adminPin }
+          });
+          if (error || !data?.valid) {
+            setError("SECURITY PIN ERRATO");
+            setIsLoading(false);
+            return;
+          }
+        } catch {
+          setError("VERIFICA PIN FALLITA - RIPROVA");
           setIsLoading(false);
           return;
         }
