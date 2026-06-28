@@ -1,8 +1,8 @@
 -- ================================================================
--- PHARMAVIA DATABASE SETUP - SCRIPT 2 of 3
--- ENABLE ROW-LEVEL SECURITY AND CREATE POLICIES
+-- PHARMAVIA DATABASE SETUP - SCRIPT 2 of 4
+-- ENABLE ROW-LEVEL SECURITY AND CREATE ALL POLICIES
 -- ================================================================
--- Run this SECOND in Supabase SQL Editor (after 01_CREATE_TABLES.sql)
+-- Run SECOND in Supabase SQL Editor (after 01_CREATE_TABLES.sql)
 -- Safe to re-run: all policies are dropped before recreating.
 -- ================================================================
 
@@ -433,6 +433,5 @@ CREATE POLICY user_notifications_super_admin ON public.user_notifications
 FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 
 -- ================================================================
--- SCRIPT 2 COMPLETE ✓
--- Next: Run 03_SETUP_FINAL.sql
+-- SCRIPT 2 COMPLETE ✓  Next: Run 03_SETUP_FINAL.sql
 -- ================================================================

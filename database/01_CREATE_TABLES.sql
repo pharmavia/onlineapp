@@ -1,8 +1,9 @@
 -- ================================================================
--- PHARMAVIA DATABASE SETUP - SCRIPT 1 of 3
--- CREATE ALL TABLES WITH INDEXES AND AUTO-TRIGGER
+-- PHARMAVIA DATABASE SETUP - SCRIPT 1 of 4
+-- CREATE ALL TABLES, INDEXES, FUNCTIONS, AND SIGNUP TRIGGER
 -- ================================================================
--- Run this FIRST in Supabase SQL Editor
+-- Run FIRST in Supabase SQL Editor → New Query
+-- Safe to re-run (uses CREATE TABLE IF NOT EXISTS / CREATE OR REPLACE)
 -- ================================================================
 
 -- ================================================================
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   pharmacy_id UUID,
   avatar_url TEXT,
   show_intro BOOLEAN DEFAULT true,
+  viewed_sections TEXT[] DEFAULT '{}',
   loyalty_card_number TEXT,
   -- GDPR Art. 7: record when and which version of privacy policy was accepted
   consent_accepted_at TIMESTAMPTZ,
@@ -328,6 +330,5 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- ================================================================
--- SCRIPT 1 COMPLETE ✓
--- Next: Run 02_ENABLE_RLS_POLICIES.sql
+-- SCRIPT 1 COMPLETE ✓  Next: Run 02_ENABLE_RLS_POLICIES.sql
 -- ================================================================
