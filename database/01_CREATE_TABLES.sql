@@ -231,6 +231,26 @@ CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 -- ================================================================
 -- HELPER FUNCTIONS (SECURITY DEFINER — bypasses RLS safely)
 -- ================================================================
+-- Caregiver-license access check: reads auth.users (no RLS, no cycle)
+-- instead of public.profiles to avoid the profiles→licenses→profiles cycle.
+CREATE OR REPLACE FUNCTION public.is_caregiver_for_license(p_patient_email TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+BEGIN
+  RETURN EXISTS (
+    SELECT 1
+    FROM public.connections c
+    JOIN auth.users u ON u.id = c.patient_id
+    WHERE c.caregiver_id = auth.uid()
+      AND (c.permissions->>'manageRefills')::boolean = true
+      AND LOWER(TRIM(u.email)) = LOWER(TRIM(p_patient_email))
+  );
+END;
+$$;
+
 -- Returns TRUE when the calling user has role SUPER_ADMIN.
 --
 -- Uses auth.jwt() ONLY — zero table reads.

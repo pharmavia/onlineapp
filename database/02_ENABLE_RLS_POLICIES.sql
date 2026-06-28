@@ -305,16 +305,12 @@ CREATE POLICY licenses_read ON public.licenses
 FOR SELECT USING (
   -- Pharmacy admin sees all licenses for their pharmacy
   EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = licenses.pharmacy_id)
-  -- Patient can see their own license (supports hub status verification)
-  OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND LOWER(TRIM(email)) = LOWER(TRIM(licenses.patient_email)))
-  -- Caregiver with refill permission can see patient license
-  OR EXISTS (
-    SELECT 1 FROM public.connections c
-    JOIN public.profiles p ON p.id = c.patient_id
-    WHERE c.caregiver_id = auth.uid()
-      AND (c.permissions->>'manageRefills')::boolean = true
-      AND LOWER(TRIM(p.email)) = LOWER(TRIM(licenses.patient_email))
-  )
+  -- Patient sees their own license: JWT email avoids reading public.profiles (would create cycle)
+  OR LOWER(TRIM(licenses.patient_email)) = LOWER(TRIM(auth.jwt() ->> 'email'))
+  -- Caregiver with manageRefills permission (via auth.users instead of profiles — no cycle)
+  OR public.is_caregiver_for_license(licenses.patient_email)
+  -- Super admin sees all
+  OR (auth.jwt() -> 'app_metadata' ->> 'role') = 'SUPER_ADMIN'
 );
 
 CREATE POLICY licenses_insert ON public.licenses
