@@ -438,6 +438,25 @@ const App: React.FC = () => {
     }
   }, [onboarded, currentUser?.id]);
 
+  // ── iOS PWA background → foreground recovery ────────────────────────────────
+  // When an iOS PWA wakes from background the network is not immediately ready.
+  // Re-sync on visibilitychange so stale data and "hub offline" states recover
+  // automatically without the user needing to manually tap "Riprova".
+  useEffect(() => {
+    if (!onboarded || !currentUser?.id) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        // 600 ms grace period for iOS WiFi to reconnect before fetching
+        setTimeout(() => {
+          fetchInitialData(true);
+          usePharmaviaStore.setState({ supabaseOffline: false });
+        }, 600);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [onboarded, currentUser?.id]);
+
   const speak = (text: string) => {
     if (!settings.ttsEnabled) return;
     window.speechSynthesis.cancel();

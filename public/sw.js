@@ -1,5 +1,8 @@
 /* PharmaVia Service Worker — handles offline caching + push notifications */
-const CACHE = 'pharmavia-v2';
+// Bump this version whenever you deploy a breaking JS/CSS change.
+// Changing it forces all installed PWAs (iOS + Android) to discard old caches
+// and download fresh assets on next open.
+const CACHE = 'pharmavia-v3';
 const OFFLINE_SHELL = '/';
 
 // ── Install: cache the app shell ─────────────────────────────────────────────

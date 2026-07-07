@@ -259,7 +259,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'refill_requests' }, () => get().fetchInitialData())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'medications' }, () => get().fetchInitialData())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacies' }, () => get().fetchInitialData())
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'user_notifications' }, () => get().fetchInitialData())
+          // Only re-fetch notifications on INSERT (new notification arrived).
+          // DELETE events (from clearNotifications) must NOT trigger a re-fetch
+          // because that races with the DELETE and re-populates the cleared list.
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'user_notifications' }, () => get().fetchNotifications(0))
           .subscribe();
         return () => { 
           supabase.removeChannel(channel); 
@@ -295,13 +298,17 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       },
       clearNotifications: async () => {
         const user = get().currentUser;
+        // Clear local state immediately (optimistic) so UI responds at once
+        set({ notifications: [] });
         if (user) {
           const { error } = await supabase.from('user_notifications').delete().eq('user_id', user.id);
           if (error) {
             console.error("Clear notifications error:", error);
           }
+          // Re-assert the cleared state after the DB delete in case a realtime
+          // event smuggled stale rows back into state during the async delete
+          set({ notifications: [] });
         }
-        set({ notifications: [] });
       },
 
       fetchNotifications: async (page = 0) => {
@@ -511,7 +518,18 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         } catch (err) {
           clearTimeout(timeout);
           console.error("Fetch Initial Data Error:", err);
-          set({ isInitialDataLoading: false, supabaseOffline: true });
+          set({ isInitialDataLoading: false });
+          // Retry once after 2.5 s before declaring offline.
+          // This handles iOS PWA startup where WiFi takes a moment to reconnect
+          // after the device wakes from sleep.
+          setTimeout(async () => {
+            if (get().supabaseOffline) return; // already recovered elsewhere
+            try {
+              await get().fetchInitialData(true);
+            } catch {
+              set({ supabaseOffline: true });
+            }
+          }, 2500);
         }
       },
 
