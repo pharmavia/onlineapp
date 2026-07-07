@@ -1043,16 +1043,16 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           // Notify pharmacy admin via in-app notification + push
           const pharmacyRecord = get().pharmacies.find(p => p.id === pharmacyId);
           if (pharmacyRecord?.adminId) {
-            const deliveryNote = fulfillmentType === 'DELIVERY' ? ' 🚚 (Consegna)' : '';
+            const deliveryNote = fulfillmentType === 'DELIVERY' ? ' (Consegna a domicilio)' : '';
             supabase.from('user_notifications').insert({
               user_id: pharmacyRecord.adminId,
-              title: '🔔 Nuova Richiesta Refill',
+              title: 'Nuova Richiesta Refill',
               message: `${patient?.name || 'Paziente'}: ${med?.name || 'Farmaco'}${deliveryNote}`,
               type: 'refill',
               read: false,
             }).then(() => {
               supabase.functions.invoke('send-push', {
-                body: { userId: pharmacyRecord.adminId, title: '🔔 Nuova Richiesta', body: `${patient?.name}: ${med?.name}${deliveryNote}` }
+                body: { userId: pharmacyRecord.adminId, title: 'Nuova Richiesta', body: `${patient?.name}: ${med?.name}${deliveryNote}` }
               }).catch(() => {});
             });
           }
@@ -1102,9 +1102,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           if (refill && (status === 'READY' || status === 'DELIVERED' || status === 'CANCELLED')) {
             const isDelivery = refill.fulfillmentType === 'DELIVERY';
             const title = status === 'READY'
-              ? (isDelivery ? '🚚 Farmaco in Partenza' : '✅ Farmaco Pronto!')
-              : status === 'DELIVERED' ? '🎉 Consegna Completata'
-              : '❌ Richiesta Annullata';
+              ? (isDelivery ? 'Farmaco in Partenza' : 'Farmaco Pronto!')
+              : status === 'DELIVERED' ? 'Consegna Completata'
+              : 'Richiesta Annullata';
             const message = status === 'READY'
               ? (isDelivery ? `${refill.medicationName} è stato preparato e sarà presto consegnato.` : `${refill.medicationName} è pronto da ritirare in farmacia!`)
               : status === 'DELIVERED' ? `${refill.medicationName} è stato consegnato con successo.`

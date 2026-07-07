@@ -362,11 +362,6 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
                       </div>
                       {isExpanded && (
                         <div className="mt-3 pt-3 border-t border-emerald-500/5 space-y-3 animate-in slide-in-from-top duration-200">
-                          {dose.instructions && (
-                            <p className="text-[10px] font-medium opacity-40 italic leading-tight">
-                              {dose.instructions}
-                            </p>
-                          )}
                           <div className="flex items-center justify-between">
                             <p className="text-[9px] font-black uppercase opacity-30">
                               {isTaken ? `Confermato da: ${takenByName}` : 'In attesa di conferma'}

@@ -29,8 +29,8 @@ const RefillStatusTracker: React.FC<{
           {isDelivery && <Truck size={12} className="text-amber-500" />}
           <p className={`text-xs font-black ${isReady ? 'text-emerald-600' : 'text-amber-600'}`}>
             {isReady
-              ? isDelivery ? '🚚 Farmaco in arrivo!' : '✅ Pronto in farmacia!'
-              : '⏳ Farmacia in elaborazione...'}
+              ? isDelivery ? 'Farmaco in arrivo!' : 'Pronto in farmacia!'
+              : 'In elaborazione dalla farmacia...'}
           </p>
         </div>
         {request.status === 'PENDING' && onCancel && (
@@ -87,8 +87,6 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const [pendingRefillMedId, setPendingRefillMedId] = useState<string | null>(null);
   const [chosenFulfillment, setChosenFulfillment] = useState<'PICKUP' | 'DELIVERY'>('PICKUP');
   const [deliveryAddr, setDeliveryAddr] = useState('');
-
-  const myPharmacyData = pharmacies.find(p => p.id === patientProfile?.pharmacyId);
   
   const speak = (text: string) => {
     if (!settings.ttsEnabled) return;
@@ -102,6 +100,9 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const targetPatientId = isCaregiver ? activePatientId : currentUser?.id;
   
   const patientProfile = registeredUsers.find(u => u.id === targetPatientId) || currentUser;
+
+  // myPharmacyData MUST come after patientProfile — it reads patientProfile?.pharmacyId
+  const myPharmacyData = pharmacies.find(p => p.id === patientProfile?.pharmacyId);
 
   const connection = isCaregiver && targetPatientId 
     ? connections.find(c => String(c.caregiverId) === String(currentUser?.id) && String(c.patientId) === String(targetPatientId))

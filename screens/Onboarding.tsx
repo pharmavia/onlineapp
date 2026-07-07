@@ -88,7 +88,7 @@ const Onboarding: React.FC = () => {
       return;
     }
 
-    if (!isLogin && !consentAccepted && mode !== 'admin' && mode !== 'forceReset') {
+    if (!isLogin && !consentAccepted && mode !== 'admin') {
       setError("DEVI ACCETTARE L'INFORMATIVA SULLA PRIVACY");
       return;
     }

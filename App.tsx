@@ -5,9 +5,12 @@ import Onboarding from './screens/Onboarding';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { UserRole, DoseStatus } from './types';
 import type { UserProfile } from './types';
-import { Loader2, Heart, Sparkles, Lock, Check, Bell, X, ShieldAlert } from 'lucide-react';
+import { Loader2, Heart, Sparkles, Lock, Check, Bell, X, ShieldAlert, RefreshCw } from 'lucide-react';
 import { format, differenceInMinutes } from 'date-fns';
 import { supabase } from './supabaseClient';
+import ScreenErrorBoundary from './components/ScreenErrorBoundary';
+
+// ── Error Boundary imported from components/ScreenErrorBoundary.tsx
 
 // Capture URL token type before Supabase processes and removes it from the URL.
 // Must be module-level so it runs before any React rendering.
@@ -571,15 +574,39 @@ const App: React.FC = () => {
           }
 
           switch (activeTab) {
-            case 'oggi': return <Oggi onAddClick={() => setIsAddingMed(true)} onNavigateToTerapia={() => setActiveTab('terapia')} onNavigateToSalute={() => setActiveTab('salute')} />;
-            case 'terapia': return <Terapia onAddClick={(id) => { setEditMedId(id || null); setIsAddingMed(true); }} />;
-            case 'salute': return <Salute onBack={() => setActiveTab('oggi')} />;
-            case 'bacheca': return <Bacheca />;
-            case 'profilo': return <Profile />;
+            case 'oggi': return (
+              <ScreenErrorBoundary screenName="Oggi" onReset={() => setActiveTab('oggi')}>
+                <Oggi onAddClick={() => setIsAddingMed(true)} onNavigateToTerapia={() => setActiveTab('terapia')} onNavigateToSalute={() => setActiveTab('salute')} />
+              </ScreenErrorBoundary>
+            );
+            case 'terapia': return (
+              <ScreenErrorBoundary screenName="Terapia" onReset={() => setActiveTab('oggi')}>
+                <Terapia onAddClick={(id) => { setEditMedId(id || null); setIsAddingMed(true); }} />
+              </ScreenErrorBoundary>
+            );
+            case 'salute': return (
+              <ScreenErrorBoundary screenName="Salute" onReset={() => setActiveTab('oggi')}>
+                <Salute onBack={() => setActiveTab('oggi')} />
+              </ScreenErrorBoundary>
+            );
+            case 'bacheca': return (
+              <ScreenErrorBoundary screenName="Bacheca" onReset={() => setActiveTab('oggi')}>
+                <Bacheca />
+              </ScreenErrorBoundary>
+            );
+            case 'profilo': return (
+              <ScreenErrorBoundary screenName="Profilo" onReset={() => setActiveTab('oggi')}>
+                <Profile />
+              </ScreenErrorBoundary>
+            );
             case 'support': return <Support onBack={() => setActiveTab(currentUser?.id ? 'profilo' : 'oggi')} />;
             case 'legal': return <Legal onBack={() => setActiveTab(currentUser?.id ? 'profilo' : 'oggi')} type={legalType as any} />;
             case 'about': return <About onBack={() => setActiveTab(currentUser?.id ? 'profilo' : 'oggi')} />;
-            default: return <Oggi onAddClick={() => setIsAddingMed(true)} onNavigateToTerapia={() => setActiveTab('terapia')} onNavigateToSalute={() => setActiveTab('salute')} />;
+            default: return (
+              <ScreenErrorBoundary screenName="Oggi" onReset={() => setActiveTab('oggi')}>
+                <Oggi onAddClick={() => setIsAddingMed(true)} onNavigateToTerapia={() => setActiveTab('terapia')} onNavigateToSalute={() => setActiveTab('salute')} />
+              </ScreenErrorBoundary>
+            );
           }
         })()}
       </Suspense>
