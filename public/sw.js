@@ -1,0 +1,87 @@
+/* PharmaVia Service Worker — handles offline caching + push notifications */
+const CACHE = 'pharmavia-v2';
+const OFFLINE_SHELL = '/';
+
+// ── Install: cache the app shell ─────────────────────────────────────────────
+self.addEventListener('install', e => {
+  self.skipWaiting();
+  e.waitUntil(
+    caches.open(CACHE).then(c => c.addAll([OFFLINE_SHELL, '/manifest.json']))
+      .catch(() => {}) // non-fatal if shell isn't cacheable yet
+  );
+});
+
+// ── Activate: claim clients and prune old caches ─────────────────────────────
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    Promise.all([
+      self.clients.claim(),
+      caches.keys().then(keys =>
+        Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+      )
+    ])
+  );
+});
+
+// ── Fetch: network-first for API, cache-first for assets ─────────────────────
+self.addEventListener('fetch', e => {
+  const { request } = e;
+  // Don't intercept non-GET or cross-origin requests
+  if (request.method !== 'GET') return;
+  if (!request.url.startsWith(self.location.origin)) return;
+  // Skip Supabase/API calls — always go to network
+  if (request.url.includes('/rest/v1/') || request.url.includes('/auth/v1/') || request.url.includes('/functions/v1/')) return;
+
+  if (request.mode === 'navigate') {
+    // Navigation: network-first, fall back to cached shell
+    e.respondWith(
+      fetch(request)
+        .then(res => { caches.open(CACHE).then(c => c.put(request, res.clone())); return res; })
+        .catch(() => caches.match(OFFLINE_SHELL))
+    );
+    return;
+  }
+
+  // Assets: cache-first
+  e.respondWith(
+    caches.match(request).then(cached => cached || fetch(request).then(res => {
+      if (res.ok) caches.open(CACHE).then(c => c.put(request, res.clone()));
+      return res;
+    }))
+  );
+});
+
+// ── Push: display notification ────────────────────────────────────────────────
+self.addEventListener('push', e => {
+  if (!e.data) return;
+  let data = { title: 'PharmaVia', body: '', url: '/' };
+  try { data = { ...data, ...e.data.json() }; } catch { data.body = e.data.text(); }
+
+  e.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/icon.svg',
+      badge: '/icons/icon.svg',
+      tag: 'pharmavia-' + Date.now(),
+      data: { url: data.url },
+      vibrate: [100, 50, 100, 50, 100],
+      requireInteraction: false,
+    })
+  );
+});
+
+// ── Notification click: focus/open the app ───────────────────────────────────
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const targetUrl = e.notification.data?.url || '/';
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+      // If a window is already open, navigate it to the URL
+      for (const c of cs) {
+        if ('navigate' in c) return c.focus().then(wc => wc.navigate(targetUrl));
+      }
+      // Otherwise open a new window
+      return self.clients.openWindow(targetUrl);
+    })
+  );
+});

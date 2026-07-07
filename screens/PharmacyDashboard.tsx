@@ -5,7 +5,8 @@ import {
   Users, ShoppingBag, Package, LogOut, LayoutDashboard, Search, Activity, Plus, TrendingUp, CreditCard, UserPlus, 
   X, Loader2, Edit2, Trash2, Mail, Check, ImageIcon, FileText, Send, Upload, ExternalLink, RefreshCcw, Lock, Save,
   Star, Lock as LockIcon, Globe, PieChart as PieIcon, BarChart3, Camera, ShieldCheck, UserMinus, AlertTriangle,
-  Bell, CheckCircle2, XCircle, UserCheck, Phone, Clock, Truck, MapPin, Settings, Zap, WifiOff, Link2, ToggleLeft, ToggleRight
+  Bell, CheckCircle2, XCircle, UserCheck, Phone, Clock, Truck, MapPin, Settings, Zap, WifiOff, Link2, ToggleLeft, ToggleRight,
+  Smartphone, Copy, QrCode, BellRing
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { it } from 'date-fns/locale/it';
@@ -1022,6 +1023,76 @@ const PharmacyDashboard: React.FC = () => {
                          <p className={`text-[10px] font-semibold mt-1 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>{p.desc}</p>
                        </div>
                      ))}
+                   </div>
+                 </div>
+
+                 {/* QR Code — install the app */}
+                 <div className={`lg:col-span-2 p-6 rounded-2xl border space-y-5 ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'} shadow-sm`}>
+                   <div className="flex items-center space-x-3">
+                     <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center"><Smartphone size={20} /></div>
+                     <div>
+                       <h3 className={`font-display font-extrabold text-base ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Installa l'App sui Dispositivi</h3>
+                       <p className={`text-[10px] font-bold uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>QR Code per pazienti e farmacisti</p>
+                     </div>
+                   </div>
+                   <div className="flex flex-col md:flex-row gap-6 items-start">
+                     <div className="flex flex-col items-center space-y-3 shrink-0">
+                       <div className={`p-3 rounded-2xl ${settings.isDarkMode ? 'bg-white' : 'bg-white border border-slate-200'}`}>
+                         <img
+                           src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : 'https://pharmavia.vercel.app')}&color=10b981&bgcolor=ffffff&margin=0`}
+                           alt="QR Code installa PharmaVia"
+                           className="w-[160px] h-[160px] rounded-lg"
+                           loading="lazy"
+                         />
+                       </div>
+                       <button
+                         onClick={() => { navigator.clipboard?.writeText(window.location.origin); setToast('Link copiato negli appunti!', 'success'); }}
+                         className={`text-[10px] font-bold uppercase px-4 py-2 rounded-xl flex items-center space-x-2 transition-all active:scale-95 ${settings.isDarkMode ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                       >
+                         <Copy size={12} /><span>Copia Link</span>
+                       </button>
+                     </div>
+                     <div className="flex-1 space-y-3">
+                       <div className={`p-4 rounded-xl space-y-1 ${settings.isDarkMode ? 'bg-slate-800/50' : 'bg-slate-50'}`}>
+                         <p className={`text-[11px] font-bold ${settings.isDarkMode ? 'text-slate-200' : 'text-slate-700'}`}>📱 iPhone (iOS 16.4+)</p>
+                         <p className={`text-[10px] font-semibold leading-relaxed ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>Apri il link in <strong>Safari</strong> → tocca il pulsante <strong>Condividi</strong> → <strong>Aggiungi a schermata Home</strong>. Le notifiche push funzionano solo una volta installata.</p>
+                       </div>
+                       <div className={`p-4 rounded-xl space-y-1 ${settings.isDarkMode ? 'bg-slate-800/50' : 'bg-slate-50'}`}>
+                         <p className={`text-[11px] font-bold ${settings.isDarkMode ? 'text-slate-200' : 'text-slate-700'}`}>🤖 Android (Chrome)</p>
+                         <p className={`text-[10px] font-semibold leading-relaxed ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>Apri il link in <strong>Chrome</strong> → tocca <strong>⋮</strong> → <strong>Installa App</strong> oppure <strong>Aggiungi a schermata Home</strong>. I pazienti riceveranno notifiche anche con il telefono bloccato.</p>
+                       </div>
+                       <div className={`p-3 rounded-xl border ${settings.isDarkMode ? 'bg-emerald-500/5 border-emerald-500/10' : 'bg-emerald-50 border-emerald-100'}`}>
+                         <p className="text-[10px] font-semibold leading-relaxed text-emerald-600">💡 Stampa il QR code e posizionalo alla cassa: ogni paziente può installare PharmaVia con una semplice scansione e iniziare a ricevere notifiche sul proprio smartphone.</p>
+                       </div>
+                     </div>
+                   </div>
+                 </div>
+
+                 {/* Enable push notifications for this device */}
+                 <div className={`lg:col-span-2 p-6 rounded-2xl border space-y-4 ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'} shadow-sm`}>
+                   <div className="flex items-center justify-between">
+                     <div className="flex items-center space-x-3">
+                       <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center"><BellRing size={20} /></div>
+                       <div>
+                         <h3 className={`font-display font-extrabold text-base ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Notifiche Push su questo Dispositivo</h3>
+                         <p className={`text-[10px] font-bold uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Rimani aggiornato sulle richieste in tempo reale</p>
+                       </div>
+                     </div>
+                     <button
+                       onClick={async () => {
+                         const { subscribeToPush } = usePharmaviaStore.getState();
+                         await subscribeToPush();
+                         setToast('Notifiche abilitate su questo dispositivo!', 'success');
+                       }}
+                       className="px-5 py-3 bg-blue-600 text-white rounded-xl font-bold text-[11px] uppercase tracking-wider shadow-lg shadow-blue-600/20 flex items-center space-x-2 hover:bg-blue-700 active:scale-95 transition-all"
+                     >
+                       <BellRing size={14} /><span>Abilita</span>
+                     </button>
+                   </div>
+                   <div className={`p-3 rounded-xl ${settings.isDarkMode ? 'bg-slate-800/30' : 'bg-slate-50'}`}>
+                     <p className={`text-[10px] font-semibold leading-relaxed ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                       Richiede la configurazione delle <strong>VAPID keys</strong> su Supabase e la variabile <code className="px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-700">VITE_VAPID_PUBLIC_KEY</code> su Vercel. Vedi <code>database/06_PUSH_NOTIFICATIONS.sql</code> per le istruzioni.
+                     </p>
                    </div>
                  </div>
 

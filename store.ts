@@ -137,6 +137,7 @@ interface PharmaviaState {
   savedAccounts: { email: string; name: string }[];
   forgotPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   seedDemoData: (caseIndex: number) => void;
+  subscribeToPush: () => Promise<void>;
 }
 
 export const usePharmaviaStore = create<PharmaviaState>()(
@@ -1021,6 +1022,23 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             return { success: false, error: error.message };
           }
 
+          // Notify pharmacy admin via in-app notification + push
+          const pharmacyRecord = get().pharmacies.find(p => p.id === pharmacyId);
+          if (pharmacyRecord?.adminId) {
+            const deliveryNote = fulfillmentType === 'DELIVERY' ? ' 🚚 (Consegna)' : '';
+            supabase.from('user_notifications').insert({
+              user_id: pharmacyRecord.adminId,
+              title: '🔔 Nuova Richiesta Refill',
+              message: `${patient?.name || 'Paziente'}: ${med?.name || 'Farmaco'}${deliveryNote}`,
+              type: 'refill',
+              read: false,
+            }).then(() => {
+              supabase.functions.invoke('send-push', {
+                body: { userId: pharmacyRecord.adminId, title: '🔔 Nuova Richiesta', body: `${patient?.name}: ${med?.name}${deliveryNote}` }
+              }).catch(() => {});
+            });
+          }
+
           await get().fetchInitialData();
           return { success: true };
         } catch (err) {
@@ -1058,6 +1076,28 @@ export const usePharmaviaStore = create<PharmaviaState>()(
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload),
             }).catch(e => console.warn('[PharmaVia] Webhook delivery failed:', e));
+          }
+        }
+        // Notify patient at every status transition
+        {
+          const refill = get().refillRequests.find(r => r.id === id);
+          if (refill && (status === 'READY' || status === 'DELIVERED' || status === 'CANCELLED')) {
+            const isDelivery = refill.fulfillmentType === 'DELIVERY';
+            const title = status === 'READY'
+              ? (isDelivery ? '🚚 Farmaco in Partenza' : '✅ Farmaco Pronto!')
+              : status === 'DELIVERED' ? '🎉 Consegna Completata'
+              : '❌ Richiesta Annullata';
+            const message = status === 'READY'
+              ? (isDelivery ? `${refill.medicationName} è stato preparato e sarà presto consegnato.` : `${refill.medicationName} è pronto da ritirare in farmacia!`)
+              : status === 'DELIVERED' ? `${refill.medicationName} è stato consegnato con successo.`
+              : `La richiesta di ${refill.medicationName} è stata annullata.`;
+            supabase.from('user_notifications').insert({
+              user_id: refill.patientId, title, message, type: 'refill', read: false,
+            }).then(() => {
+              supabase.functions.invoke('send-push', {
+                body: { userId: refill.patientId, title, body: message }
+              }).catch(() => {});
+            });
           }
         }
         await get().fetchInitialData();
@@ -1475,6 +1515,34 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         return await get().requestHubDisconnection();
       },
       forgetAccount: (email) => set(prev => ({ savedAccounts: prev.savedAccounts.filter(a => a.email !== email) })),
+
+      subscribeToPush: async () => {
+        const user = get().currentUser;
+        if (!user || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+        const vapidKey = (import.meta as any).env?.VITE_VAPID_PUBLIC_KEY;
+        if (!vapidKey) return;
+        try {
+          const permission = await Notification.requestPermission();
+          if (permission !== 'granted') return;
+          const reg = await navigator.serviceWorker.ready;
+          let sub = await reg.pushManager.getSubscription();
+          if (!sub) {
+            const keyBytes = Uint8Array.from(
+              atob(vapidKey.replace(/-/g, '+').replace(/_/g, '/')),
+              (c: string) => c.charCodeAt(0)
+            );
+            sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes });
+          }
+          const { endpoint } = sub;
+          const keys = (sub.toJSON() as any).keys || {};
+          await supabase.from('push_subscriptions').upsert(
+            { user_id: user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth },
+            { onConflict: 'endpoint' }
+          );
+        } catch (e) {
+          console.debug('[PWA] Push subscription failed:', e);
+        }
+      },
       forgotPassword: async (email) => {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: window.location.origin

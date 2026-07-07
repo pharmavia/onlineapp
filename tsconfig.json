@@ -26,5 +26,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["edge_functions.ts"]
+  "exclude": ["edge_functions.ts", "supabase/functions"]
 }

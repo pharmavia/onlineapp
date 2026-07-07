@@ -2,7 +2,8 @@
 import React, { useState, useMemo } from 'react';
 import { 
   Plus, Package, Edit2, CheckCircle2, ShieldAlert, ShoppingBag, X, 
-  Trash2, AlertTriangle, Loader2, Check, Archive, RotateCcw, ChevronDown, ChevronUp 
+  Trash2, AlertTriangle, Loader2, Check, Archive, RotateCcw, ChevronDown, ChevronUp,
+  Truck, MapPin, Clock
 } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { UserRole } from '../types';
@@ -14,7 +15,7 @@ interface TerapiaProps {
 const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const { 
     medications, currentUser, activePatientId, 
-    connections, requestRefill, deleteMedication, updateMedication,
+    connections, requestRefill, deleteMedication, updateMedication, updateRefillStatus,
     pharmacies, refillRequests, registeredUsers, settings, updateSettings, setToast
   } = usePharmaviaStore();
 
@@ -28,6 +29,14 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const [requestingMedId, setRequestingMedId] = useState<string | null>(null);
   const [expandedMedId, setExpandedMedId] = useState<string | null>(null);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
+
+  // Delivery / fulfillment choice
+  const [showFulfillmentSheet, setShowFulfillmentSheet] = useState(false);
+  const [pendingRefillMedId, setPendingRefillMedId] = useState<string | null>(null);
+  const [chosenFulfillment, setChosenFulfillment] = useState<'PICKUP' | 'DELIVERY'>('PICKUP');
+  const [deliveryAddr, setDeliveryAddr] = useState('');
+
+  const myPharmacyData = pharmacies.find(p => p.id === patientProfile?.pharmacyId);
   
   const speak = (text: string) => {
     if (!settings.ttsEnabled) return;
@@ -53,17 +62,15 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const activeMeds = useMemo(() => medications.filter(m => String(m.patientId) === String(targetPatientId) && !m.isArchived), [medications, targetPatientId]);
   const archivedMeds = useMemo(() => medications.filter(m => String(m.patientId) === String(targetPatientId) && m.isArchived), [medications, targetPatientId]);
 
-  const handleRefill = async (medicationId: string) => {
-    if (!targetPatientId || !patientProfile?.pharmacyId || requestingMedId) {
-      return;
-    }
-    
+  const handleRefill = async (medicationId: string, ft: 'PICKUP' | 'DELIVERY' = 'PICKUP', addr?: string) => {
+    if (!targetPatientId || !patientProfile?.pharmacyId || requestingMedId) return;
     setRequestingMedId(medicationId);
     try {
-      const res = await requestRefill(targetPatientId, patientProfile.pharmacyId, medicationId);
+      const res = await requestRefill(targetPatientId, patientProfile.pharmacyId, medicationId, ft, addr);
       if (res.success) {
         setShowSuccessToast(true);
         setConfirmRefillId(null);
+        setShowFulfillmentSheet(false);
         setTimeout(() => setShowSuccessToast(false), 3000);
       } else {
         setToast("Errore durante la prenotazione: " + (res.error || "Riprova più tardi."), "error");
@@ -72,6 +79,18 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
       console.error("Refill Request System Error", err);
     } finally {
       setRequestingMedId(null);
+      setPendingRefillMedId(null);
+    }
+  };
+
+  const initiateRefill = (medicationId: string) => {
+    if (myPharmacyData?.supportsDelivery) {
+      setPendingRefillMedId(medicationId);
+      setChosenFulfillment('PICKUP');
+      setDeliveryAddr('');
+      setShowFulfillmentSheet(true);
+    } else {
+      setConfirmRefillId(medicationId);
     }
   };
 
@@ -97,6 +116,7 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const borderColor = settings.isDarkMode ? 'border-emerald-500/10' : 'border-slate-200';
 
   return (
+    <>
     <div className="space-y-6 pb-24 animate-in fade-in duration-500 max-w-md mx-auto relative" onClick={(e) => {
       if (settings.ttsEnabled) {
         const target = e.target as HTMLElement;
@@ -241,7 +261,7 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
                               <span className="text-[9px] font-black uppercase tracking-widest">Modifica</span>
                             </button>
                             <button 
-                              onClick={(e) => { e.stopPropagation(); setConfirmRefillId(m.id); }} 
+                              onClick={(e) => { e.stopPropagation(); initiateRefill(m.id); }} 
                               disabled={!isLicensed || !!activeRequest || isRequestingThis}
                               className={`p-3 rounded-xl transition-colors flex items-center space-x-2 ${(!isLicensed || !!activeRequest) ? 'text-slate-400 opacity-20' : 'text-blue-500 hover:bg-blue-500/10'}`}
                             >
@@ -290,16 +310,16 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
                    <div className="flex flex-col items-center text-center space-y-2">
                       <ShoppingBag size={32} className="text-emerald-500" />
                       <p className="text-xs font-black uppercase text-emerald-500 tracking-widest leading-none">Confermare Prenotazione?</p>
-                      <p className={`text-[10px] font-bold opacity-40 ${textColor}`}>Verrà inviata una richiesta di refill alla tua farmacia.</p>
+                      <p className={`text-[10px] font-bold opacity-40 ${textColor}`}>Verrà inviata una richiesta di ritiro alla tua farmacia.</p>
                    </div>
                    <div className="grid grid-cols-2 gap-3">
                       <button 
                         disabled={isRequestingThis}
-                        onClick={() => handleRefill(m.id)} 
+                        onClick={() => handleRefill(m.id, 'PICKUP')} 
                         className="py-3 bg-emerald-500 text-white rounded-xl font-black text-[10px] uppercase shadow-lg shadow-emerald-500/20 active:scale-95 transition-all flex items-center justify-center space-x-2"
                       >
                         {isRequestingThis && <Loader2 size={12} className="animate-spin" />}
-                        <span>Conferma</span>
+                        <span>Conferma Ritiro</span>
                       </button>
                       <button onClick={() => setConfirmRefillId(null)} className="py-3 bg-slate-500/10 text-slate-500 rounded-xl font-black text-[10px] uppercase active:scale-95 transition-all">Annulla</button>
                    </div>
@@ -323,46 +343,47 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
                     </div>
                   </div>
                   
-                  <div className="flex items-center space-x-2">
-                    <button 
-                      disabled={!isLicensed || !!activeRequest || isRequestingThis || !canEdit}
-                      onClick={() => setConfirmRefillId(m.id)} 
-                      className={`flex-1 py-4 rounded-xl font-black text-[11px] uppercase transition-all border flex items-center justify-center space-x-2 shadow-sm ${
-                        !isLicensed 
-                          ? 'bg-slate-500/5 border-slate-500/20 text-slate-500 opacity-20' 
-                          : activeRequest 
-                            ? activeRequest.status === 'READY' 
-                               ? 'bg-blue-500 text-white border-blue-400 shadow-lg shadow-blue-500/20 active:scale-95' 
-                               : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500/50 cursor-default'
+                  <div className="space-y-3">
+                    {activeRequest ? (
+                      <RefillStatusTracker
+                        request={activeRequest}
+                        isDarkMode={settings.isDarkMode}
+                        onCancel={activeRequest.status === 'PENDING' ? () => updateRefillStatus(activeRequest.id, 'CANCELLED') : undefined}
+                      />
+                    ) : (
+                      <button 
+                        disabled={!isLicensed || isRequestingThis || !canEdit}
+                        onClick={() => initiateRefill(m.id)} 
+                        className={`w-full py-4 rounded-xl font-black text-[11px] uppercase transition-all border flex items-center justify-center space-x-2 shadow-sm ${
+                          !isLicensed 
+                            ? 'bg-slate-500/5 border-slate-500/20 text-slate-500 opacity-20' 
                             : lowStock 
                               ? 'bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/20 active:scale-95' 
                               : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500 hover:bg-emerald-500 hover:text-white active:scale-95'
-                      }`}
-                    >
-                      {isRequestingThis && <Loader2 size={14} className="animate-spin" />}
-                      <span>
-                        {activeRequest 
-                          ? (activeRequest.status === 'READY' ? 'Ritiro Pronto in Farmacia!' : 'Richiesta Inviata') 
-                          : isRequestingThis 
-                            ? 'Invio...' 
-                            : !canEdit
-                              ? 'Senza Permesso'
-                              : isLicensed 
-                                ? (lowStock ? 'Rifornimento Urgente' : 'Prenota Ritiro') 
-                                : 'Hub non attivo'}
-                      </span>
-                    </button>
+                        }`}
+                      >
+                        {isRequestingThis && <Loader2 size={14} className="animate-spin" />}
+                        <span>
+                          {isRequestingThis ? 'Invio...' 
+                            : !canEdit ? 'Senza Permesso'
+                            : isLicensed ? (lowStock ? 'Rifornimento Urgente' : 'Prenota Ritiro') 
+                            : 'Hub non attivo'}
+                        </span>
+                      </button>
+                    )}
                     {canEdit && (
-                      <div className="flex space-x-1">
-                        <button onClick={() => onAddClick(m.id)} className="w-12 h-12 flex items-center justify-center bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-90 hover:bg-emerald-500 hover:text-white transition-all">
-                          <Edit2 size={18} />
+                      <div className="flex space-x-1 justify-end">
+                        <button onClick={() => onAddClick(m.id)} className="w-10 h-10 flex items-center justify-center bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-90 hover:bg-emerald-500 hover:text-white transition-all">
+                          <Edit2 size={16} />
                         </button>
-                        <button onClick={() => handleToggleArchive(m.id, false)} className="w-12 h-12 flex items-center justify-center bg-amber-500/10 text-amber-500 rounded-xl border border-amber-500/20 active:scale-90 hover:bg-amber-500 hover:text-white transition-all">
-                          <Archive size={18} />
+                        <button onClick={() => handleToggleArchive(m.id, false)} className="w-10 h-10 flex items-center justify-center bg-amber-500/10 text-amber-500 rounded-xl border border-amber-500/20 active:scale-90 hover:bg-amber-500 hover:text-white transition-all">
+                          <Archive size={16} />
                         </button>
-                        <button onClick={() => setConfirmDeleteId(m.id)} className="w-12 h-12 flex items-center justify-center bg-rose-500/5 text-rose-500/40 rounded-xl border border-rose-500/10 active:scale-90 hover:bg-rose-500 hover:text-white transition-all">
-                          <Trash2 size={18} />
-                        </button>
+                        {!activeRequest && (
+                          <button onClick={() => setConfirmDeleteId(m.id)} className="w-10 h-10 flex items-center justify-center bg-rose-500/5 text-rose-500/40 rounded-xl border border-rose-500/10 active:scale-90 hover:bg-rose-500 hover:text-white transition-all">
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -423,7 +444,120 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
       </>
       )}
     </div>
+
+    {/* ── Fulfillment Choice Sheet ───────────────────────────────────── */}
+    {showFulfillmentSheet && (
+      <div
+        className="fixed inset-0 z-[200] flex items-end justify-center bg-black/50 backdrop-blur-sm"
+        onClick={() => setShowFulfillmentSheet(false)}
+      >
+        <div
+          className={`w-full max-w-md rounded-t-3xl p-6 space-y-5 shadow-2xl ${settings.isDarkMode ? 'bg-slate-900' : 'bg-white'}`}
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto" />
+          <h3 className={`text-xl font-black text-center ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>
+            Come vuoi ricevere il farmaco?
+          </h3>
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={() => setChosenFulfillment('PICKUP')}
+              className={`p-5 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all active:scale-95 ${chosenFulfillment === 'PICKUP' ? 'border-emerald-500 bg-emerald-500/10' : (settings.isDarkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-50')}`}
+            >
+              <ShoppingBag size={30} className={chosenFulfillment === 'PICKUP' ? 'text-emerald-500' : 'text-slate-400'} />
+              <p className={`font-black text-sm ${chosenFulfillment === 'PICKUP' ? (settings.isDarkMode ? 'text-white' : 'text-slate-900') : 'text-slate-400'}`}>Ritiro in Farmacia</p>
+              <p className="text-[10px] font-semibold text-slate-400">Gratuito</p>
+            </button>
+            <button
+              onClick={() => setChosenFulfillment('DELIVERY')}
+              className={`p-5 rounded-2xl border-2 flex flex-col items-center space-y-2 transition-all active:scale-95 ${chosenFulfillment === 'DELIVERY' ? 'border-amber-500 bg-amber-500/10' : (settings.isDarkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-50')}`}
+            >
+              <Truck size={30} className={chosenFulfillment === 'DELIVERY' ? 'text-amber-500' : 'text-slate-400'} />
+              <p className={`font-black text-sm ${chosenFulfillment === 'DELIVERY' ? (settings.isDarkMode ? 'text-white' : 'text-slate-900') : 'text-slate-400'}`}>Consegna a Casa</p>
+              <p className="text-[10px] font-semibold text-slate-400">Entro {myPharmacyData?.deliveryRadius ?? 5} km</p>
+            </button>
+          </div>
+
+          {chosenFulfillment === 'DELIVERY' && (
+            <div className="animate-in slide-in-from-top duration-200 space-y-2">
+              <div className="relative">
+                <MapPin size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" />
+                <input
+                  placeholder="Indirizzo di consegna (Via, Numero, Città)..."
+                  value={deliveryAddr}
+                  onChange={e => setDeliveryAddr(e.target.value)}
+                  className={`w-full p-4 pl-11 rounded-xl font-semibold text-sm outline-none focus:ring-2 focus:ring-amber-500 ${settings.isDarkMode ? 'bg-slate-800 border border-slate-700 text-white placeholder-slate-600' : 'bg-slate-50 border border-slate-200'}`}
+                  autoFocus
+                />
+              </div>
+            </div>
+          )}
+
+          <button
+            disabled={!!requestingMedId || (chosenFulfillment === 'DELIVERY' && !deliveryAddr.trim())}
+            onClick={() => pendingRefillMedId && handleRefill(pendingRefillMedId, chosenFulfillment, deliveryAddr.trim() || undefined)}
+            className="w-full py-4 bg-emerald-500 text-white rounded-2xl font-black text-sm uppercase tracking-widest shadow-lg shadow-emerald-500/20 active:scale-95 disabled:opacity-30 transition-all flex items-center justify-center space-x-2"
+          >
+            {requestingMedId ? <Loader2 size={16} className="animate-spin" /> : null}
+            <span>Conferma Prenotazione</span>
+          </button>
+        </div>
+      </div>
+    )}
+    </>
   );
 };
+
+// ── Refill Status Tracker ─────────────────────────────────────────────────────
+const RefillStatusTracker: React.FC<{
+  request: import('../types').RefillRequest;
+  isDarkMode: boolean;
+  onCancel?: () => void;
+}> = ({ request, isDarkMode, onCancel }) => {
+  const isDelivery = request.fulfillmentType === 'DELIVERY';
+  const steps = [
+    { label: 'Inviata', done: true, active: false },
+    { label: 'Pronta', done: request.status !== 'PENDING', active: request.status === 'PENDING' },
+    { label: isDelivery ? 'Consegna' : 'Ritiro', done: request.status === 'PICKED_UP' || request.status === 'DELIVERED', active: request.status === 'READY' },
+  ];
+  const isReady = request.status === 'READY';
+  return (
+    <div className={`p-4 rounded-2xl border animate-in slide-in-from-bottom duration-200 ${isReady ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-amber-500/5 border-amber-500/20'}`}>
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center space-x-2">
+          {isDelivery && <Truck size={12} className="text-amber-500" />}
+          <p className={`text-xs font-black ${isReady ? 'text-emerald-600' : 'text-amber-600'}`}>
+            {isReady
+              ? isDelivery ? '🚚 Farmaco in arrivo!' : '✅ Pronto in farmacia!'
+              : '⏳ Farmacia in elaborazione...'}
+          </p>
+        </div>
+        {request.status === 'PENDING' && onCancel && (
+          <button onClick={onCancel} className="text-[9px] font-black text-rose-400 uppercase tracking-wider px-2 py-1 hover:text-rose-600 transition-colors">Annulla</button>
+        )}
+      </div>
+      <div className="flex items-center">
+        {steps.map((step, i) => (
+          <React.Fragment key={i}>
+            <div className="flex flex-col items-center">
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-black transition-all ${step.done ? 'bg-emerald-500 text-white' : step.active ? 'bg-amber-500 text-white animate-pulse' : (isDarkMode ? 'bg-slate-700 text-slate-500' : 'bg-slate-200 text-slate-400')}`}>
+                {step.done ? '✓' : i + 1}
+              </div>
+              <p className={`text-[8px] font-bold uppercase mt-1 ${step.done ? 'text-emerald-500' : step.active ? 'text-amber-500' : 'text-slate-400'}`}>{step.label}</p>
+            </div>
+            {i < 2 && <div className={`flex-1 h-0.5 mx-1 mb-3 rounded-full ${i === 0 && step.done ? 'bg-emerald-500' : i === 1 && step.done ? 'bg-emerald-500' : 'bg-slate-200'}`} />}
+          </React.Fragment>
+        ))}
+      </div>
+      {request.deliveryAddress && (
+        <p className={`text-[10px] font-semibold mt-2 flex items-center space-x-1 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+          <MapPin size={10} className="shrink-0" /><span>{request.deliveryAddress}</span>
+        </p>
+      )}
+    </div>
+  );
+};
+// ─────────────────────────────────────────────────────────────────────────────
 
 export default Terapia;

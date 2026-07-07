@@ -235,6 +235,21 @@ CREATE INDEX IF NOT EXISTS idx_hub_requests_patient_id ON public.hub_requests(pa
 CREATE INDEX IF NOT EXISTS idx_hub_requests_pharmacy_id ON public.hub_requests(pharmacy_id);
 CREATE INDEX IF NOT EXISTS idx_user_notifications_user_id ON public.user_notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_profiles_email ON public.profiles(email);
+
+-- ================================================================
+-- 13. PUSH_SUBSCRIPTIONS TABLE (Web Push / PWA Notifications)
+-- ================================================================
+CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  endpoint   TEXT NOT NULL,
+  p256dh     TEXT,
+  auth       TEXT,
+  created_at TIMESTAMP DEFAULT now(),
+  UNIQUE(endpoint)
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user_id ON public.push_subscriptions(user_id);
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 
 -- ================================================================

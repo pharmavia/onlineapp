@@ -1,0 +1,44 @@
+{
+  "name": "PharmaVia",
+  "short_name": "PharmaVia",
+  "description": "Il tuo hub personale per la salute e la terapia",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#10b981",
+  "orientation": "portrait",
+  "lang": "it",
+  "categories": ["health", "medical"],
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Piano Terapia",
+      "short_name": "Terapia",
+      "url": "/?tab=terapia",
+      "description": "Gestisci il tuo piano terapeutico",
+      "icons": [{ "src": "/icons/icon.svg", "sizes": "any" }]
+    },
+    {
+      "name": "Farmaci",
+      "short_name": "Salute",
+      "url": "/?tab=salute",
+      "description": "Vitali e salute",
+      "icons": [{ "src": "/icons/icon.svg", "sizes": "any" }]
+    }
+  ],
+  "prefer_related_applications": false
+}
