@@ -1,11 +1,11 @@
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { usePharmaviaStore } from '../store';
 import { 
   Users, ShoppingBag, Package, LogOut, LayoutDashboard, Search, Activity, Plus, TrendingUp, CreditCard, UserPlus, 
   X, Loader2, Edit2, Trash2, Mail, Check, ImageIcon, FileText, Send, Upload, ExternalLink, RefreshCcw, Lock, Save,
   Star, Lock as LockIcon, Globe, PieChart as PieIcon, BarChart3, Camera, ShieldCheck, UserMinus, AlertTriangle,
-  Bell, CheckCircle2, XCircle, UserCheck, Phone, Clock
+  Bell, CheckCircle2, XCircle, UserCheck, Phone, Clock, Truck, MapPin, Settings, Zap, WifiOff, Link2, ToggleLeft, ToggleRight
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { it } from 'date-fns/locale/it';
@@ -51,7 +51,7 @@ const PharmacyDashboard: React.FC = () => {
     notifications, markNotificationAsRead, clearNotifications, setToast
   } = usePharmaviaStore();
   
-  const [activeTab, setActiveTab] = useState<'overview' | 'refills' | 'licenses' | 'marketing'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'refills' | 'licenses' | 'marketing' | 'integration'>('overview');
   const [licenseSearch, setLicenseSearch] = useState('');
 
   // Force refresh on mount to ensure data is up to date
@@ -72,6 +72,21 @@ const PharmacyDashboard: React.FC = () => {
   const [provisionError, setProvisionError] = useState('');
   const [refillSubTab, setRefillSubTab] = useState<'active' | 'archive'>('active');
   const [refillSearch, setRefillSearch] = useState('');
+  
+  // Mobile detection
+  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+  useEffect(() => {
+    const handler = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handler);
+    return () => window.removeEventListener('resize', handler);
+  }, []);
+
+  // Integration / delivery settings
+  const [showIntegrationPanel, setShowIntegrationPanel] = useState(false);
+  const [integrationForm, setIntegrationForm] = useState({ webhookUrl: '', supportsDelivery: false, deliveryRadius: 5 });
+  const [isSavingIntegration, setIsSavingIntegration] = useState(false);
+  const [isTestingWebhook, setIsTestingWebhook] = useState(false);
+  const [webhookTestResult, setWebhookTestResult] = useState<'success' | 'error' | null>(null);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -139,6 +154,17 @@ const PharmacyDashboard: React.FC = () => {
       totalRefills
     };
   }, [myPharmacy, myPatients, doses, activeRefills, myActiveLicenses, refillRequests]);
+
+  // Populate integration form when pharmacy data loads
+  useEffect(() => {
+    if (myPharmacy) {
+      setIntegrationForm({
+        webhookUrl: myPharmacy.webhookUrl || '',
+        supportsDelivery: myPharmacy.supportsDelivery || false,
+        deliveryRadius: myPharmacy.deliveryRadius || 5,
+      });
+    }
+  }, [myPharmacy?.id]);
 
   const handleProvisioning = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,6 +287,41 @@ const PharmacyDashboard: React.FC = () => {
     setIsSettingsSaving(false);
   };
 
+  const handleSaveIntegration = async () => {
+    if (!myPharmacy || isSavingIntegration) return;
+    setIsSavingIntegration(true);
+    const { updatePharmacy } = usePharmaviaStore.getState();
+    const res = await updatePharmacy(myPharmacy.id, {
+      webhookUrl: integrationForm.webhookUrl || undefined,
+      supportsDelivery: integrationForm.supportsDelivery,
+      deliveryRadius: integrationForm.deliveryRadius,
+    });
+    if (res.success) {
+      setToast("Impostazioni integrazione salvate", "success");
+    } else {
+      setToast(res.error || "Errore durante il salvataggio", "error");
+    }
+    setIsSavingIntegration(false);
+  };
+
+  const handleTestWebhook = async () => {
+    if (!integrationForm.webhookUrl || isTestingWebhook) return;
+    setIsTestingWebhook(true);
+    setWebhookTestResult(null);
+    try {
+      const response = await fetch(integrationForm.webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event: 'TEST', source: 'pharmavia', pharmacyId: myPharmacy?.id, timestamp: Date.now() }),
+        signal: AbortSignal.timeout(5000),
+      });
+      setWebhookTestResult(response.ok ? 'success' : 'error');
+    } catch {
+      setWebhookTestResult('error');
+    }
+    setIsTestingWebhook(false);
+  };
+
   return (
     <div className={`h-screen flex overflow-hidden font-sans transition-colors duration-300 ${settings.isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-900'}`} onClick={(e) => {
       if (settings.ttsEnabled) {
@@ -269,7 +330,7 @@ const PharmacyDashboard: React.FC = () => {
         if (text) speak(text);
       }
     }}>
-      <aside className={`w-72 flex flex-col p-6 space-y-10 shrink-0 shadow-xl transition-colors duration-300 ${settings.isDarkMode ? 'bg-brand-dark border-r border-emerald-500/10' : 'bg-brand-dark'}`}>
+      <aside className={`hidden md:flex w-72 flex-col p-6 space-y-10 shrink-0 shadow-xl transition-colors duration-300 ${settings.isDarkMode ? 'bg-brand-dark border-r border-emerald-500/10' : 'bg-brand-dark'}`}>
         <div className="flex items-center space-x-3 px-2">
            <div className="w-10 h-10 bg-emerald-500 rounded-xl flex items-center justify-center text-white shadow-lg shadow-emerald-500/20"><ShoppingBag size={22} /></div>
            <div><h2 className="text-xl font-display font-extrabold tracking-tight text-white">PharmaVia</h2><p className="text-[9px] font-bold uppercase text-emerald-400 mt-0.5 tracking-widest">Hub Terminal</p></div>
@@ -287,6 +348,7 @@ const PharmacyDashboard: React.FC = () => {
            />
            <SidebarItem icon={Package} label="Refill Pendenti" active={activeTab === 'refills'} onClick={() => setActiveTab('refills')} count={activeRefills.length} isDarkMode={settings.isDarkMode} />
            <SidebarItem icon={TrendingUp} label="Marketing Hub" active={activeTab === 'marketing'} onClick={() => setActiveTab('marketing')} isDarkMode={settings.isDarkMode} />
+           <SidebarItem icon={Settings} label="Integrazione" active={activeTab === 'integration'} onClick={() => setActiveTab('integration')} isDarkMode={settings.isDarkMode} />
         </nav>
         
         <div className="space-y-4">
@@ -299,6 +361,25 @@ const PharmacyDashboard: React.FC = () => {
       </aside>
 
       <main className={`flex-1 overflow-y-auto no-scrollbar relative transition-colors duration-300 ${settings.isDarkMode ? 'bg-slate-950' : 'bg-slate-50'}`}>
+
+        {/* ── Mobile Header (visible only on mobile) ───────────────────────── */}
+        <div className={`md:hidden sticky top-0 z-10 px-4 py-3.5 flex justify-between items-center border-b shadow-sm ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'}`}>
+          <div className="flex items-center space-x-3">
+            <div className="w-9 h-9 bg-emerald-500 rounded-xl flex items-center justify-center text-white shadow-lg shadow-emerald-500/20">
+              <ShoppingBag size={18} />
+            </div>
+            <div>
+              <h2 className={`text-[15px] font-display font-extrabold leading-tight ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{myPharmacy?.name || 'PharmaVia Hub'}</h2>
+              <p className="text-[9px] font-bold uppercase text-emerald-400 tracking-widest">Hub Terminal</p>
+            </div>
+          </div>
+          <div className="flex items-center space-x-2">
+            <NotificationCenter />
+            <button onClick={() => fetchInitialData(true)} className={`p-2.5 rounded-xl ${settings.isDarkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-400'}`}>
+              <RefreshCcw size={16} />
+            </button>
+          </div>
+        </div>
         <header className={`sticky top-0 z-10 border-b px-8 py-6 flex justify-between items-center shadow-sm transition-colors duration-300 ${settings.isDarkMode ? 'bg-brand-dark/80 backdrop-blur-md border-emerald-500/10' : 'bg-white border-slate-200'}`}>
            <div>
               <h1 className={`text-2xl font-display font-extrabold ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{myPharmacy?.name}</h1>
@@ -343,16 +424,58 @@ const PharmacyDashboard: React.FC = () => {
            </div>
         </header>
 
-        <div className="p-8">
+        <div className="p-4 md:p-8 pb-24 md:pb-8">
            {activeTab === 'overview' && (
-             <div className="space-y-8 animate-in fade-in">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+             <div className="space-y-6 md:space-y-8 animate-in fade-in">
+                {/* Desktop stats row */}
+                <div className="hidden md:grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                    <OverviewCard icon={Users} label="Pazienti Hub" value={stats.totalPatients} color="emerald" isDarkMode={settings.isDarkMode} onClick={() => setActiveTab('licenses')} />
                    <OverviewCard icon={Activity} label="Aderenza Hub" value={`${stats.adherence}%`} color="blue" isDarkMode={settings.isDarkMode} />
                    <OverviewCard icon={Package} label="Refill Pendenti" value={stats.pendingRefills} color="amber" isDarkMode={settings.isDarkMode} onClick={() => { setActiveTab('refills'); setRefillSubTab('active'); }} />
                    <OverviewCard icon={BarChart3} label="Refill Totali" value={stats.totalRefills} color="blue" isDarkMode={settings.isDarkMode} onClick={() => { setActiveTab('refills'); setRefillSubTab('archive'); }} />
                    <OverviewCard icon={CreditCard} label="Occupazione Hub" value={`${stats.licenseUsage}/${stats.totalLicenses}`} color="emerald" isDarkMode={settings.isDarkMode} />
                 </div>
+
+                {/* Mobile stats 2x2 grid */}
+                <div className="grid grid-cols-2 gap-3 md:hidden">
+                  {[
+                    { icon: Package, label: 'Ordini Attivi', value: stats.pendingRefills, color: 'amber', tab: 'refills' as const },
+                    { icon: Users, label: 'Pazienti', value: stats.totalPatients, color: 'emerald', tab: 'licenses' as const },
+                    { icon: Activity, label: 'Aderenza', value: `${stats.adherence}%`, color: 'blue', tab: null },
+                    { icon: CreditCard, label: 'Hub', value: `${stats.licenseUsage}/${stats.totalLicenses}`, color: 'emerald', tab: null },
+                  ].map(({ icon: Icon, label, value, color, tab }) => (
+                    <button
+                      key={label}
+                      onClick={() => tab && setActiveTab(tab)}
+                      className={`p-4 rounded-2xl border text-left space-y-2 active:scale-95 transition-all ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-100'} shadow-sm`}
+                    >
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${color === 'emerald' ? 'bg-emerald-500/10 text-emerald-500' : color === 'blue' ? 'bg-blue-500/10 text-blue-500' : 'bg-amber-500/10 text-amber-500'}`}>
+                        <Icon size={18} />
+                      </div>
+                      <div>
+                        <p className={`text-[9px] font-bold uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>{label}</p>
+                        <p className={`text-2xl font-display font-extrabold ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{value}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Quick action for mobile: pending requests badge */}
+                {activeRefills.length > 0 && (
+                  <button
+                    onClick={() => setActiveTab('refills')}
+                    className="md:hidden w-full p-4 bg-amber-500 text-white rounded-2xl font-bold text-sm flex items-center justify-between shadow-lg shadow-amber-500/20 active:scale-95 transition-all"
+                  >
+                    <div className="flex items-center space-x-3">
+                      <div className="w-9 h-9 bg-white/20 rounded-xl flex items-center justify-center"><Package size={18} /></div>
+                      <div className="text-left">
+                        <p className="text-[10px] font-black uppercase tracking-wider opacity-80">Richieste in attesa</p>
+                        <p className="text-lg font-display font-extrabold">{activeRefills.length} ordini da gestire</p>
+                      </div>
+                    </div>
+                    <span className="text-white/60">›</span>
+                  </button>
+                )}
              </div>
            )}
 
@@ -514,22 +637,22 @@ const PharmacyDashboard: React.FC = () => {
            )}
 
            {activeTab === 'refills' && (
-             <div className="space-y-8 animate-in fade-in">
+             <div className="space-y-6 md:space-y-8 animate-in fade-in">
                 <div className="flex justify-between items-center">
                    <div>
-                      <h2 className="text-2xl font-display font-extrabold text-brand-dark">Gestione Refill</h2>
+                      <h2 className={`text-xl md:text-2xl font-display font-extrabold ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Gestione Refill</h2>
                       <p className="text-[11px] font-bold uppercase text-slate-400 tracking-wider mt-0.5">Gestione Ordini e Archivio</p>
                    </div>
                    <div className="flex bg-slate-100 p-1 rounded-xl">
                      <button 
                         onClick={() => setRefillSubTab('active')}
-                        className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${refillSubTab === 'active' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                        className={`px-3 md:px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${refillSubTab === 'active' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
                      >
                        Attivi ({activeRefills.length})
                      </button>
                      <button 
                         onClick={() => setRefillSubTab('archive')}
-                        className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${refillSubTab === 'archive' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                        className={`px-3 md:px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${refillSubTab === 'archive' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
                      >
                        Archivio ({archivedRefills.length})
                      </button>
@@ -544,11 +667,33 @@ const PharmacyDashboard: React.FC = () => {
                         placeholder="Cerca per paziente o farmaco..." 
                         value={refillSearch}
                         onChange={e => setRefillSearch(e.target.value)}
-                        className="w-full p-4 pl-12 rounded-xl bg-white border border-slate-200 outline-none focus:border-emerald-500 font-semibold transition-all text-sm shadow-sm" 
+                        className={`w-full p-4 pl-12 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm shadow-sm ${settings.isDarkMode ? 'bg-slate-900 border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-200'}`}
                       />
                     </div>
 
-                    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                    {/* Mobile card view */}
+                    <div className="md:hidden space-y-3">
+                      {activeRefills.map(ref => (
+                        <MobileRefillCard
+                          key={ref.id}
+                          refill={ref}
+                          isDarkMode={settings.isDarkMode}
+                          onCancel={() => updateRefillStatus(ref.id, 'CANCELLED')}
+                          onReady={() => updateRefillStatus(ref.id, 'READY')}
+                          onPickedUp={() => updateRefillStatus(ref.id, 'PICKED_UP')}
+                          onDelivered={() => updateRefillStatus(ref.id, 'DELIVERED')}
+                        />
+                      ))}
+                      {activeRefills.length === 0 && (
+                        <div className={`py-16 text-center rounded-2xl ${settings.isDarkMode ? 'bg-slate-900' : 'bg-white border border-slate-200'}`}>
+                          <Package size={32} className="mx-auto mb-3 opacity-20" />
+                          <p className="font-black uppercase text-[10px] opacity-20">Nessun refill attivo</p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Desktop table view */}
+                    <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
                       <table className="w-full text-left">
                         <thead className="bg-slate-50 border-b border-slate-200">
                           <tr>
@@ -563,7 +708,19 @@ const PharmacyDashboard: React.FC = () => {
                           {activeRefills.map(ref => (
                             <tr key={ref.id} className="hover:bg-slate-50/50 transition-colors">
                               <td className="px-6 py-4">
-                                <p className="font-bold text-brand-dark text-sm">{ref.patientName}</p>
+                                <div className="space-y-1">
+                                  <p className="font-bold text-brand-dark text-sm">{ref.patientName}</p>
+                                  {ref.fulfillmentType === 'DELIVERY' && (
+                                    <div className="flex items-center space-x-1">
+                                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-600 text-[8px] font-black uppercase flex items-center space-x-1">
+                                        <Truck size={9} className="mr-0.5" />CONSEGNA
+                                      </span>
+                                    </div>
+                                  )}
+                                  {ref.deliveryAddress && (
+                                    <p className="text-[10px] text-slate-400 flex items-center space-x-1"><MapPin size={10} className="shrink-0" /><span>{ref.deliveryAddress}</span></p>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-6 py-4">
                                 <div>
@@ -584,6 +741,8 @@ const PharmacyDashboard: React.FC = () => {
                                   <button onClick={() => updateRefillStatus(ref.id, 'CANCELLED')} className="p-2 bg-slate-50 text-slate-400 rounded-lg hover:text-brand-warning transition-colors" title="Annulla"><X size={16} /></button>
                                   {ref.status === 'PENDING' ? (
                                     <button onClick={() => updateRefillStatus(ref.id, 'READY')} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider shadow-sm hover:bg-emerald-700 transition-all">Pronto</button>
+                                  ) : ref.fulfillmentType === 'DELIVERY' ? (
+                                    <button onClick={() => updateRefillStatus(ref.id, 'DELIVERED')} className="px-4 py-2 bg-blue-600 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider shadow-sm hover:bg-blue-700 transition-all flex items-center space-x-1"><Truck size={12} /><span>Consegnato</span></button>
                                   ) : (
                                     <button onClick={() => updateRefillStatus(ref.id, 'PICKED_UP')} className="px-4 py-2 bg-brand-secondary text-white rounded-lg font-bold text-[10px] uppercase tracking-wider shadow-sm hover:bg-brand-secondary/90 transition-all">Ritirato</button>
                                   )}
@@ -649,8 +808,8 @@ const PharmacyDashboard: React.FC = () => {
                                 <p className="text-xs font-bold text-slate-400">{format(ref.timestamp, 'dd/MM/yyyy HH:mm')}</p>
                               </td>
                               <td className="px-6 py-4 text-right">
-                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${ref.status === 'CANCELLED' ? 'bg-rose-100 text-rose-500' : 'bg-slate-100 text-slate-500'}`}>
-                                  {ref.status === 'CANCELLED' ? 'Non Ritirato' : 'Ritirato'}
+                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${ref.status === 'CANCELLED' ? 'bg-rose-100 text-rose-500' : ref.status === 'DELIVERED' ? 'bg-blue-100 text-blue-500' : 'bg-slate-100 text-slate-500'}`}>
+                                  {ref.status === 'CANCELLED' ? 'Non Ritirato' : ref.status === 'DELIVERED' ? 'Consegnato' : 'Ritirato'}
                                 </span>
                               </td>
                             </tr>
@@ -669,41 +828,241 @@ const PharmacyDashboard: React.FC = () => {
            )}
 
            {activeTab === 'marketing' && (
-             <div className="space-y-8 animate-in fade-in">
+             <div className="space-y-6 md:space-y-8 animate-in fade-in">
                 <div className="flex justify-between items-center">
                    <div>
-                      <h2 className="text-2xl font-display font-extrabold text-brand-dark">Marketing & Community</h2>
+                      <h2 className={`text-xl md:text-2xl font-display font-extrabold ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Marketing & Community</h2>
                       <p className="text-[11px] font-bold uppercase text-slate-400 tracking-wider mt-0.5">Gestione Post ed Offerte</p>
                    </div>
                    <button 
                      onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '' }); setShowOfferModal(true); }} 
-                     className="px-6 py-3.5 bg-emerald-600 text-white rounded-xl font-bold text-[13px] uppercase tracking-wider shadow-lg shadow-emerald-600/20 flex items-center space-x-2 hover:bg-emerald-700 active:scale-95 transition-all"
+                     className="px-4 md:px-6 py-3 md:py-3.5 bg-emerald-600 text-white rounded-xl font-bold text-[12px] md:text-[13px] uppercase tracking-wider shadow-lg shadow-emerald-600/20 flex items-center space-x-2 hover:bg-emerald-700 active:scale-95 transition-all"
                    >
                      <Plus size={18} strokeWidth={2.5} />
-                     <span>Nuovo Post</span>
+                     <span className="hidden sm:inline">Nuovo Post</span>
+                     <span className="sm:hidden">Post</span>
                    </button>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-8">
                    {offers.filter(o => o.pharmacyId === myPharmacy?.id).map(offer => (
-                      <div key={offer.id} className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm flex flex-col group transition-all hover:shadow-md">
-                         {offer.imageUrl && <div className="h-44 overflow-hidden border-b border-slate-100"><img src={offer.imageUrl} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" referrerPolicy="no-referrer" /></div>}
-                         <div className="p-6 space-y-4 flex-1 flex flex-col">
+                      <div key={offer.id} className={`rounded-xl border overflow-hidden flex flex-col group transition-all hover:shadow-md ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'} shadow-sm`}>
+                         {offer.imageUrl && <div className="h-36 md:h-44 overflow-hidden border-b border-slate-100"><img src={offer.imageUrl} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" referrerPolicy="no-referrer" /></div>}
+                         <div className="p-4 md:p-6 space-y-3 md:space-y-4 flex-1 flex flex-col">
                             <div className="flex justify-between items-start">
-                               <h4 className="font-display font-extrabold text-lg text-brand-dark leading-tight">{offer.title}</h4>
-                               {offer.isPrivate && <LockIcon size={16} className="text-brand-warning" />}
+                               <h4 className={`font-display font-extrabold text-base md:text-lg leading-tight ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>{offer.title}</h4>
+                               {offer.isPrivate && <LockIcon size={16} className="text-brand-warning shrink-0 ml-2" />}
                             </div>
-                            <p className="text-sm text-slate-500 font-semibold leading-relaxed line-clamp-3">{offer.description}</p>
-                            <div className="pt-4 flex items-center justify-end space-x-2 mt-auto">
-                               <button onClick={() => { setEditingOfferId(offer.id); setOfferForm({ title: offer.title, desc: offer.description, isPrivate: offer.isPrivate, link: offer.externalLink || '', imageUrl: offer.imageUrl || '' }); setShowOfferModal(true); }} className="p-2.5 bg-slate-50 text-slate-400 rounded-lg hover:text-emerald-600 transition-colors"><Edit2 size={16}/></button>
-                               <button onClick={() => deleteOffer(offer.id)} className="p-2.5 bg-slate-50 text-slate-400 rounded-lg hover:text-brand-warning transition-colors"><Trash2 size={16}/></button>
+                            <p className={`text-sm font-semibold leading-relaxed line-clamp-3 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>{offer.description}</p>
+                            <div className="pt-2 flex items-center justify-between mt-auto">
+                               <p className={`text-[10px] font-semibold ${settings.isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>{format(offer.timestamp, 'dd/MM/yyyy')}</p>
+                               <div className="flex items-center space-x-2">
+                                 <button onClick={() => { setEditingOfferId(offer.id); setOfferForm({ title: offer.title, desc: offer.description, isPrivate: offer.isPrivate, link: offer.externalLink || '', imageUrl: offer.imageUrl || '' }); setShowOfferModal(true); }} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-emerald-400' : 'bg-slate-50 text-slate-400 hover:text-emerald-600'}`}><Edit2 size={14}/></button>
+                                 <button onClick={() => deleteOffer(offer.id)} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-rose-400' : 'bg-slate-50 text-slate-400 hover:text-brand-warning'}`}><Trash2 size={14}/></button>
+                               </div>
                             </div>
                          </div>
                       </div>
                    ))}
+                   {offers.filter(o => o.pharmacyId === myPharmacy?.id).length === 0 && (
+                     <div className={`col-span-full py-16 text-center rounded-2xl ${settings.isDarkMode ? 'bg-slate-900' : 'bg-white border border-slate-200'}`}>
+                       <Send size={32} className="mx-auto mb-3 opacity-20" />
+                       <p className="font-black uppercase text-[10px] opacity-20">Nessun post pubblicato</p>
+                       <button onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '' }); setShowOfferModal(true); }} className="mt-4 px-6 py-3 bg-emerald-600 text-white rounded-xl font-bold text-[12px] uppercase tracking-wider">Crea il primo post</button>
+                     </div>
+                   )}
                 </div>
              </div>
            )}
+
+           {/* ── Integration & Delivery Tab ──────────────────────────────── */}
+           {activeTab === 'integration' && (
+             <div className="space-y-8 animate-in fade-in">
+               <div className="flex justify-between items-center">
+                 <div>
+                   <h2 className={`text-xl md:text-2xl font-display font-extrabold ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Integrazione & Consegne</h2>
+                   <p className={`text-[11px] font-bold uppercase tracking-wider mt-0.5 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Gestione Gestionale & Servizi Aggiuntivi</p>
+                 </div>
+               </div>
+
+               {/* Mobile-only: Quick link to Licenze section */}
+               <button
+                 onClick={() => setActiveTab('licenses')}
+                 className={`md:hidden w-full p-4 rounded-2xl border flex items-center justify-between transition-all active:scale-95 ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'} shadow-sm`}
+               >
+                 <div className="flex items-center space-x-3">
+                   <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center"><Users size={18} /></div>
+                   <div className="text-left">
+                     <p className={`font-bold text-sm ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Licenze & CRM</p>
+                     <p className="text-[10px] font-semibold text-slate-400">{stats.licenseUsage} pazienti attivi · {pendingRequests.length > 0 ? `${pendingRequests.length} richieste pendenti` : 'nessuna richiesta'}</p>
+                   </div>
+                 </div>
+                 <span className="text-slate-400">›</span>
+               </button>
+
+               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+                 {/* Delivery Settings */}
+                 <div className={`p-6 rounded-2xl border space-y-5 ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'} shadow-sm`}>
+                   <div className="flex items-center space-x-3">
+                     <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
+                       <Truck size={20} />
+                     </div>
+                     <div>
+                       <h3 className={`font-display font-extrabold text-base ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Consegna a Domicilio</h3>
+                       <p className={`text-[10px] font-bold uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Abilita il servizio di delivery</p>
+                     </div>
+                   </div>
+
+                   <button
+                     onClick={() => setIntegrationForm(f => ({ ...f, supportsDelivery: !f.supportsDelivery }))}
+                     className={`w-full p-4 rounded-xl border-2 flex items-center justify-between transition-all ${integrationForm.supportsDelivery ? 'bg-amber-500/5 border-amber-500/20 text-amber-600' : (settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-400')}`}
+                   >
+                     <div className="flex items-center space-x-3">
+                       <Truck size={18} />
+                       <span className="text-[12px] font-bold uppercase tracking-wider">
+                         {integrationForm.supportsDelivery ? 'Consegna Abilitata' : 'Consegna Disabilitata'}
+                       </span>
+                     </div>
+                     <div className={`w-11 h-6 rounded-full p-1 transition-colors ${integrationForm.supportsDelivery ? 'bg-amber-500' : 'bg-slate-300'}`}>
+                       <div className={`w-4 h-4 rounded-full bg-white shadow transition-all ${integrationForm.supportsDelivery ? 'translate-x-5' : ''}`} />
+                     </div>
+                   </button>
+
+                   {integrationForm.supportsDelivery && (
+                     <div className="space-y-2 animate-in fade-in">
+                       <label className={`text-[10px] font-bold uppercase tracking-wider ml-1 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Raggio di Consegna (km)</label>
+                       <div className="flex items-center space-x-3">
+                         <input
+                           type="range" min={1} max={30} step={1}
+                           value={integrationForm.deliveryRadius}
+                           onChange={e => setIntegrationForm(f => ({ ...f, deliveryRadius: Number(e.target.value) }))}
+                           className="flex-1 accent-amber-500"
+                         />
+                         <span className={`w-16 text-center font-display font-extrabold text-lg ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>
+                           {integrationForm.deliveryRadius} km
+                         </span>
+                       </div>
+                       <div className={`p-3 rounded-xl flex items-start space-x-2 ${settings.isDarkMode ? 'bg-amber-500/5 border border-amber-500/10' : 'bg-amber-50 border border-amber-100'}`}>
+                         <MapPin size={14} className="text-amber-500 mt-0.5 shrink-0" />
+                         <p className="text-[10px] font-semibold text-amber-600 leading-relaxed">
+                           I pazienti entro <strong>{integrationForm.deliveryRadius} km</strong> da {myPharmacy?.address} potranno scegliere la consegna a domicilio quando richiedono un refill. Puoi impostare prezzi e note nelle preferenze paziente.
+                         </p>
+                       </div>
+                     </div>
+                   )}
+                 </div>
+
+                 {/* Webhook / Gestionale Integration */}
+                 <div className={`p-6 rounded-2xl border space-y-5 ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'} shadow-sm`}>
+                   <div className="flex items-center space-x-3">
+                     <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                       <Zap size={20} />
+                     </div>
+                     <div>
+                       <h3 className={`font-display font-extrabold text-base ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Sincronizzazione Gestionale</h3>
+                       <p className={`text-[10px] font-bold uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Webhook per aggiornamento scorte</p>
+                     </div>
+                   </div>
+
+                   <div className={`p-3 rounded-xl flex items-start space-x-2 ${settings.isDarkMode ? 'bg-slate-800/50' : 'bg-slate-50'}`}>
+                     <Link2 size={14} className="text-emerald-500 mt-0.5 shrink-0" />
+                     <p className={`text-[10px] font-semibold leading-relaxed ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                       Inserisci l'URL webhook del tuo gestionale (Wingesfar, FarmaClick, Kroll, ecc.). Quando un farmaco viene ritirato o consegnato, PharmaVia notificherà automaticamente il tuo sistema per aggiornare le scorte in tempo reale.
+                     </p>
+                   </div>
+
+                   <div className="space-y-2">
+                     <label className={`text-[10px] font-bold uppercase tracking-wider ml-1 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>URL Webhook Gestionale</label>
+                     <input
+                       type="url"
+                       placeholder="https://gestionale.mia-farmacia.it/webhook/pharmavia"
+                       value={integrationForm.webhookUrl}
+                       onChange={e => { setIntegrationForm(f => ({ ...f, webhookUrl: e.target.value })); setWebhookTestResult(null); }}
+                       className={`w-full p-3.5 rounded-xl font-semibold text-sm outline-none transition-all ${settings.isDarkMode ? 'bg-slate-800 border border-slate-700 text-white placeholder-slate-600 focus:border-emerald-500' : 'bg-slate-50 border border-slate-200 focus:border-emerald-500'}`}
+                     />
+                   </div>
+
+                   {integrationForm.webhookUrl && (
+                     <div className="flex items-center space-x-3 animate-in fade-in">
+                       <button
+                         onClick={handleTestWebhook}
+                         disabled={isTestingWebhook}
+                         className={`flex-1 py-3 rounded-xl font-bold text-[11px] uppercase tracking-wider flex items-center justify-center space-x-2 transition-all ${settings.isDarkMode ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                       >
+                         {isTestingWebhook ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />}
+                         <span>Test Webhook</span>
+                       </button>
+                       {webhookTestResult && (
+                         <div className={`px-3 py-3 rounded-xl flex items-center space-x-2 text-[11px] font-bold ${webhookTestResult === 'success' ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-500'}`}>
+                           {webhookTestResult === 'success' ? <Check size={14} /> : <X size={14} />}
+                           <span>{webhookTestResult === 'success' ? 'OK' : 'Errore'}</span>
+                         </div>
+                       )}
+                     </div>
+                   )}
+
+                   <div className={`p-3 rounded-xl border ${settings.isDarkMode ? 'bg-slate-800/30 border-slate-700' : 'bg-slate-50 border-slate-100'}`}>
+                     <p className={`text-[9px] font-bold uppercase tracking-wider mb-2 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Payload inviato al webhook</p>
+                     <pre className={`text-[10px] font-mono leading-relaxed ${settings.isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}>{`{\n  "event": "PICKED_UP" | "DELIVERED",\n  "medicationName": "Tachipirina 500mg",\n  "dosage": "1 compressa",\n  "patientName": "Mario Rossi",\n  "fulfillmentType": "PICKUP" | "DELIVERY",\n  "pharmacyId": "...",\n  "timestamp": 1720000000000\n}`}</pre>
+                   </div>
+                 </div>
+
+                 {/* Providers Info */}
+                 <div className={`lg:col-span-2 p-6 rounded-2xl border space-y-4 ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'} shadow-sm`}>
+                   <h3 className={`font-display font-extrabold text-base ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>Gestiti Supportati</h3>
+                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                     {[
+                       { name: 'Wingesfar', desc: 'Via webhook REST' },
+                       { name: 'FarmaClick', desc: 'Via webhook REST' },
+                       { name: 'Kroll Pharmacy', desc: 'Via webhook REST' },
+                       { name: 'Custom API', desc: 'Qualsiasi endpoint' },
+                     ].map(p => (
+                       <div key={p.name} className={`p-4 rounded-xl border text-center ${settings.isDarkMode ? 'border-emerald-500/10 bg-slate-900/50' : 'border-slate-100 bg-slate-50'}`}>
+                         <p className={`font-bold text-sm ${settings.isDarkMode ? 'text-white' : 'text-brand-dark'}`}>{p.name}</p>
+                         <p className={`text-[10px] font-semibold mt-1 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>{p.desc}</p>
+                       </div>
+                     ))}
+                   </div>
+                 </div>
+
+               </div>
+
+               <button
+                 onClick={handleSaveIntegration}
+                 disabled={isSavingIntegration}
+                 className="w-full md:w-auto px-8 py-4 bg-emerald-600 text-white rounded-xl font-bold text-[13px] uppercase tracking-wider shadow-lg shadow-emerald-600/20 flex items-center justify-center space-x-2 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 transition-all"
+               >
+                 {isSavingIntegration ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />}
+                 <span>Salva Impostazioni Integrazione</span>
+               </button>
+             </div>
+           )}
         </div>
+
+        {/* ── Mobile Bottom Nav ───────────────────────────────────────────── */}
+        <div className={`fixed bottom-0 left-0 right-0 z-20 md:hidden border-t shadow-2xl ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'}`}>
+          <div className="flex">
+            {([
+              { icon: LayoutDashboard, label: 'Dashboard', tab: 'overview' as const, count: 0 },
+              { icon: Package, label: 'Ordini', tab: 'refills' as const, count: activeRefills.length },
+              { icon: Send, label: 'Bacheca', tab: 'marketing' as const, count: 0 },
+              { icon: Settings, label: 'Hub', tab: 'integration' as const, count: pendingRequests.length },
+            ] as const).map(({ icon: Icon, label, tab, count }) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={`flex-1 py-3 flex flex-col items-center justify-center space-y-1 transition-all relative ${activeTab === tab ? 'text-emerald-500' : (settings.isDarkMode ? 'text-slate-500' : 'text-slate-400')}`}
+              >
+                {count > 0 && (
+                  <span className="absolute top-2 left-1/2 translate-x-2 w-4 h-4 bg-amber-500 text-white rounded-full text-[9px] font-bold flex items-center justify-center">{count > 9 ? '9+' : count}</span>
+                )}
+                <Icon size={22} strokeWidth={activeTab === tab ? 2.5 : 1.8} />
+                <span className="text-[9px] font-bold uppercase tracking-wider">{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
       </main>
 
       {/* Provisioning/Linking Modal */}
@@ -881,6 +1240,65 @@ const PharmacyDashboard: React.FC = () => {
     </div>
   );
 };
+
+// ── Mobile Refill Card ────────────────────────────────────────────────────────
+interface MobileRefillCardProps {
+  refill: import('../types').RefillRequest;
+  isDarkMode: boolean;
+  onReady: () => void;
+  onPickedUp: () => void;
+  onDelivered: () => void;
+  onCancel: () => void;
+}
+const MobileRefillCard: React.FC<MobileRefillCardProps> = ({ refill, isDarkMode, onReady, onPickedUp, onDelivered, onCancel }) => (
+  <div className={`rounded-2xl border p-4 space-y-3.5 shadow-sm ${isDarkMode ? 'bg-slate-900 border-emerald-500/10' : 'bg-white border-slate-200'}`}>
+    <div className="flex items-start justify-between gap-3">
+      <div className="space-y-1.5 min-w-0">
+        <div className="flex items-center flex-wrap gap-2">
+          <p className={`font-bold text-[15px] leading-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{refill.patientName}</p>
+          {refill.fulfillmentType === 'DELIVERY' && (
+            <span className="px-2 py-0.5 bg-amber-100 text-amber-600 rounded-full text-[8px] font-black uppercase flex items-center gap-1">
+              <Truck size={9} />CONSEGNA
+            </span>
+          )}
+        </div>
+        <p className="font-semibold text-emerald-600 text-sm">{refill.medicationName}</p>
+        {refill.dosage && <p className={`text-xs font-semibold ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>{refill.dosage}</p>}
+        {refill.deliveryAddress && (
+          <p className={`text-[11px] flex items-center gap-1 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+            <MapPin size={11} className="shrink-0" />{refill.deliveryAddress}
+          </p>
+        )}
+        <p className={`text-[10px] font-semibold ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>{format(refill.timestamp, 'dd/MM HH:mm')}</p>
+      </div>
+      <span className={`shrink-0 px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-wider ${refill.status === 'READY' ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'}`}>
+        {refill.status === 'READY' ? 'Pronto' : 'In Attesa'}
+      </span>
+    </div>
+    <div className="flex gap-2 pt-1">
+      <button
+        onClick={onCancel}
+        className={`p-3.5 rounded-xl flex items-center justify-center transition-colors ${isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-rose-400' : 'bg-slate-100 text-slate-400 hover:text-rose-500'}`}
+      >
+        <X size={18} />
+      </button>
+      {refill.status === 'PENDING' ? (
+        <button onClick={onReady} className="flex-1 py-3.5 bg-emerald-600 text-white rounded-xl font-bold text-[13px] uppercase tracking-wider shadow-sm active:scale-95 transition-all">
+          Segna Pronto
+        </button>
+      ) : refill.fulfillmentType === 'DELIVERY' ? (
+        <button onClick={onDelivered} className="flex-1 py-3.5 bg-blue-600 text-white rounded-xl font-bold text-[13px] uppercase tracking-wider shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2">
+          <Truck size={16} /><span>Consegnato</span>
+        </button>
+      ) : (
+        <button onClick={onPickedUp} className="flex-1 py-3.5 bg-brand-secondary text-white rounded-xl font-bold text-[13px] uppercase tracking-wider shadow-sm active:scale-95 transition-all">
+          Ritirato ✓
+        </button>
+      )}
+    </div>
+  </div>
+);
+// ─────────────────────────────────────────────────────────────────────────────
 
 const SidebarItem = ({ icon: Icon, label, active, onClick, count, countColor = 'emerald', isDarkMode }: any) => (
   <button onClick={onClick} className={`w-full p-3.5 rounded-xl flex items-center justify-between transition-all group ${active ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' : (isDarkMode ? 'text-slate-400 hover:bg-white/5 hover:text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white')}`}>

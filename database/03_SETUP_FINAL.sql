@@ -38,6 +38,25 @@ UPDATE public.profiles SET registration_status = 'active'   WHERE registration_s
 UPDATE public.profiles SET subscription_status = 'inactive' WHERE subscription_status IS NULL;
 
 -- ================================================================
+-- ENSURE DELIVERY & INTEGRATION COLUMNS EXIST (idempotent)
+-- Added in v2.x — safe no-op on fresh installs from 01_CREATE_TABLES.sql
+-- ================================================================
+ALTER TABLE public.pharmacies
+  ADD COLUMN IF NOT EXISTS webhook_url       TEXT,
+  ADD COLUMN IF NOT EXISTS supports_delivery BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS delivery_radius   SMALLINT NOT NULL DEFAULT 5;
+
+ALTER TABLE public.refill_requests
+  ADD COLUMN IF NOT EXISTS fulfillment_type TEXT NOT NULL DEFAULT 'PICKUP',
+  ADD COLUMN IF NOT EXISTS delivery_address TEXT,
+  ADD COLUMN IF NOT EXISTS delivery_notes   TEXT;
+
+-- Partial index for fast active delivery lookups
+CREATE INDEX IF NOT EXISTS idx_refill_requests_fulfillment
+  ON public.refill_requests(pharmacy_id, fulfillment_type)
+  WHERE status IN ('PENDING', 'READY');
+
+-- ================================================================
 -- VERIFICATION — confirm everything is wired up before testing
 -- ================================================================
 

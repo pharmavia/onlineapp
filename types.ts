@@ -116,6 +116,9 @@ export interface PharmacyProfile {
   adminId: string;
   isArchived?: boolean;
   status?: 'active' | 'suspended';
+  webhookUrl?: string;
+  supportsDelivery?: boolean;
+  deliveryRadius?: number;
 }
 
 export interface AppSettings {
@@ -150,7 +153,10 @@ export interface RefillRequest {
   medicationId: string;
   medicationName: string;
   dosage?: string;
-  status: 'PENDING' | 'READY' | 'PICKED_UP' | 'CANCELLED';
+  status: 'PENDING' | 'READY' | 'PICKED_UP' | 'CANCELLED' | 'DELIVERED';
+  fulfillmentType: 'PICKUP' | 'DELIVERY';
+  deliveryAddress?: string;
+  deliveryNotes?: string;
   timestamp: number;
 }
 

@@ -133,6 +133,9 @@ CREATE TABLE IF NOT EXISTS public.pharmacies (
   used_licenses INTEGER DEFAULT 0,
   status TEXT DEFAULT 'active',
   is_archived BOOLEAN DEFAULT false,
+  webhook_url TEXT,
+  supports_delivery BOOLEAN NOT NULL DEFAULT false,
+  delivery_radius SMALLINT NOT NULL DEFAULT 5,
   created_at TIMESTAMP DEFAULT now(),
   updated_at TIMESTAMP DEFAULT now()
 );
@@ -174,6 +177,9 @@ CREATE TABLE IF NOT EXISTS public.refill_requests (
   medication_name TEXT NOT NULL,
   dosage TEXT,
   status TEXT NOT NULL DEFAULT 'PENDING',
+  fulfillment_type TEXT NOT NULL DEFAULT 'PICKUP',
+  delivery_address TEXT,
+  delivery_notes TEXT,
   timestamp BIGINT NOT NULL,
   created_at TIMESTAMP DEFAULT now(),
   updated_at TIMESTAMP DEFAULT now()
@@ -224,6 +230,7 @@ CREATE INDEX IF NOT EXISTS idx_licenses_patient_email ON public.licenses(patient
 CREATE INDEX IF NOT EXISTS idx_offers_pharmacy_id ON public.offers(pharmacy_id);
 CREATE INDEX IF NOT EXISTS idx_refill_requests_patient_id ON public.refill_requests(patient_id);
 CREATE INDEX IF NOT EXISTS idx_refill_requests_pharmacy_id ON public.refill_requests(pharmacy_id);
+CREATE INDEX IF NOT EXISTS idx_refill_requests_fulfillment ON public.refill_requests(pharmacy_id, fulfillment_type) WHERE status IN ('PENDING', 'READY');
 CREATE INDEX IF NOT EXISTS idx_hub_requests_patient_id ON public.hub_requests(patient_id);
 CREATE INDEX IF NOT EXISTS idx_hub_requests_pharmacy_id ON public.hub_requests(pharmacy_id);
 CREATE INDEX IF NOT EXISTS idx_user_notifications_user_id ON public.user_notifications(user_id);

@@ -107,7 +107,7 @@ interface PharmaviaState {
   addMedication: (med: Omit<Medication, 'id'>) => Promise<void>;
   updateMedication: (id: string, updates: Partial<Medication>) => Promise<void>;
   deleteMedication: (id: string) => Promise<void>;
-  requestRefill: (patientId: string, pharmacyId: string, medicationId: string) => Promise<{ success: boolean; error?: string }>;
+  requestRefill: (patientId: string, pharmacyId: string, medicationId: string, fulfillmentType?: 'PICKUP' | 'DELIVERY', deliveryAddress?: string, deliveryNotes?: string) => Promise<{ success: boolean; error?: string }>;
   addVital: (vital: Omit<VitalRecord, 'id' | 'timestamp'>) => Promise<void>;
   updateDoseStatus: (doseId: string, status: DoseStatus, patientId?: string) => Promise<void>;
   undoDoseStatus: (doseId: string) => Promise<void>;
@@ -462,7 +462,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
               id: p.id, name: p.name, address: p.address, phone: p.phone, website: p.website,
               openingHours: p.opening_hours,
               lat: parseFloat(String(p.lat)) || 0, lng: parseFloat(String(p.lng)) || 0, totalLicenses: p.total_licenses, usedLicenses: p.used_licenses, adminId: p.admin_id, status: p.status || 'active',
-              isArchived: p.is_archived || false
+              isArchived: p.is_archived || false,
+              webhookUrl: p.webhook_url || undefined,
+              supportsDelivery: p.supports_delivery || false,
+              deliveryRadius: p.delivery_radius || 5
             })) || [],
             refillRequests: refs.data?.map(r => {
               const med = meds.data?.find(m => m.id === r.medication_id);
@@ -470,7 +473,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                 id: r.id, patientId: r.patient_id, patientName: r.patient_name, pharmacyId: r.pharmacy_id,
                 medicationId: r.medication_id, medicationName: r.medication_name, 
                 dosage: med?.dosage || '',
-                status: r.status as RefillRequest['status'], timestamp: r.timestamp
+                status: r.status as RefillRequest['status'],
+                fulfillmentType: (r.fulfillment_type as 'PICKUP' | 'DELIVERY') || 'PICKUP',
+                deliveryAddress: r.delivery_address || undefined,
+                deliveryNotes: r.delivery_notes || undefined,
+                timestamp: r.timestamp
               };
             }) || [],
             patientLicenses: lics.data?.map(l => ({ 
@@ -978,7 +985,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
         await get().fetchInitialData();
       },
-      requestRefill: async (patientId, pharmacyId, medicationId) => {
+      requestRefill: async (patientId, pharmacyId, medicationId, fulfillmentType = 'PICKUP', deliveryAddress, deliveryNotes) => {
         set({ isInitialDataLoading: true });
         try {
           const user = get().currentUser;
@@ -1003,6 +1010,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             medication_id: medicationId, 
             medication_name: med?.name || 'Farmaco', 
             status: 'PENDING',
+            fulfillment_type: fulfillmentType,
+            delivery_address: deliveryAddress || null,
+            delivery_notes: deliveryNotes || null,
             timestamp: Date.now()
           });
 
@@ -1025,6 +1035,30 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (error) {
           console.error("Update Refill Status Error:", error);
           return;
+        }
+        // Trigger external gestione webhook on terminal states for stock sync
+        if (status === 'PICKED_UP' || status === 'DELIVERED') {
+          const state = get();
+          const refill = state.refillRequests.find(r => r.id === id);
+          const pharmacy = refill ? state.pharmacies.find(p => p.id === refill.pharmacyId) : null;
+          if (pharmacy?.webhookUrl && refill) {
+            const payload = {
+              event: status,
+              refillId: refill.id,
+              medicationName: refill.medicationName,
+              dosage: refill.dosage || '',
+              patientName: refill.patientName,
+              pharmacyId: refill.pharmacyId,
+              fulfillmentType: refill.fulfillmentType || 'PICKUP',
+              timestamp: Date.now()
+            };
+            // Non-blocking webhook — for production use a Supabase Edge Function instead
+            fetch(pharmacy.webhookUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            }).catch(e => console.warn('[PharmaVia] Webhook delivery failed:', e));
+          }
         }
         await get().fetchInitialData();
       },
@@ -1408,6 +1442,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (updates.openingHours !== undefined) dbUpdates.opening_hours = updates.openingHours;
         if (updates.status !== undefined) dbUpdates.status = updates.status;
         if (updates.isArchived !== undefined) dbUpdates.is_archived = updates.isArchived;
+        if (updates.webhookUrl !== undefined) dbUpdates.webhook_url = updates.webhookUrl || null;
+        if (updates.supportsDelivery !== undefined) dbUpdates.supports_delivery = updates.supportsDelivery;
+        if (updates.deliveryRadius !== undefined) dbUpdates.delivery_radius = updates.deliveryRadius;
 
         const { error } = await supabase.from('pharmacies').update(dbUpdates).eq('id', id);
         if (error) return { success: false, error: error.message };
