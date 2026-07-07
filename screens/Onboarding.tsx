@@ -178,9 +178,10 @@ const Onboarding: React.FC = () => {
         {mode === 'welcome' && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom duration-700">
             <div className="flex flex-col items-center">
-              <button onClick={handleLogoClick} className="w-20 h-20 rounded-md flex items-center justify-center shadow-2xl bg-emerald-500 rotate-3 shadow-emerald-500/40 active:scale-95"><Heart size={40} className="text-white" fill="white" /></button>
-              <h1 className="text-5xl font-black tracking-tighter text-center mt-6">Pharma<span className="text-emerald-500">via</span></h1>
-              <div className="flex items-center space-x-2 mt-4 text-[9px] font-black uppercase tracking-[0.3em] opacity-40">
+              <button onClick={handleLogoClick} className="active:scale-95 transition-all">
+                <img src="/pharmavia-logo.png" alt="PharmaVia" className={`w-52 ${settings.isDarkMode ? 'brightness-110' : ''}`} />
+              </button>
+              <div className="flex items-center space-x-2 mt-6 text-[9px] font-black uppercase tracking-[0.3em] opacity-40">
                  <ShieldCheck size={14} className="text-emerald-500" />
                  <span>Vault-Secured Ecosystem</span>
               </div>

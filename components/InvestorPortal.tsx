@@ -33,13 +33,8 @@ export const InvestorPortal: React.FC<{ onClose: () => void }> = ({ onClose }) =
         {/* Header */}
         <div className="flex justify-between items-center mb-16">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-brand-primary rounded-xl flex items-center justify-center shadow-lg shadow-brand-primary/20">
-              <Landmark className="text-white w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight">Pharmavia</h1>
-              <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400 font-black">Investor Presentation 2026</p>
-            </div>
+            <img src="/pharmavia-logo.png" alt="PharmaVia" className="h-8 w-auto brightness-110" />
+            <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400 font-black">Investor Presentation 2026</p>
           </div>
           <button 
             onClick={onClose}

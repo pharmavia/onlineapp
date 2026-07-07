@@ -333,8 +333,7 @@ const PharmacyDashboard: React.FC = () => {
     }}>
       <aside className={`hidden md:flex w-72 flex-col p-6 space-y-10 shrink-0 shadow-xl transition-colors duration-300 ${settings.isDarkMode ? 'bg-brand-dark border-r border-emerald-500/10' : 'bg-brand-dark'}`}>
         <div className="flex items-center space-x-3 px-2">
-           <div className="w-10 h-10 bg-emerald-500 rounded-xl flex items-center justify-center text-white shadow-lg shadow-emerald-500/20"><ShoppingBag size={22} /></div>
-           <div><h2 className="text-xl font-display font-extrabold tracking-tight text-white">PharmaVia</h2><p className="text-[9px] font-bold uppercase text-emerald-400 mt-0.5 tracking-widest">Hub Terminal</p></div>
+           <img src="/pharmavia-logo.png" alt="PharmaVia" className="h-8 w-auto brightness-110" />
         </div>
         <nav className="flex-1 space-y-1.5">
            <SidebarItem icon={LayoutDashboard} label="Dashboard" active={activeTab === 'overview'} onClick={() => setActiveTab('overview')} isDarkMode={settings.isDarkMode} />
@@ -366,13 +365,7 @@ const PharmacyDashboard: React.FC = () => {
         {/* ── Mobile Header (visible only on mobile) ───────────────────────── */}
         <div className={`md:hidden sticky top-0 z-10 px-4 py-3.5 flex justify-between items-center border-b shadow-sm ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'}`}>
           <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 bg-emerald-500 rounded-xl flex items-center justify-center text-white shadow-lg shadow-emerald-500/20">
-              <ShoppingBag size={18} />
-            </div>
-            <div>
-              <h2 className={`text-[15px] font-display font-extrabold leading-tight ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{myPharmacy?.name || 'PharmaVia Hub'}</h2>
-              <p className="text-[9px] font-bold uppercase text-emerald-400 tracking-widest">Hub Terminal</p>
-            </div>
+            <img src="/pharmavia-logo.png" alt="PharmaVia" className={`h-7 w-auto ${settings.isDarkMode ? 'brightness-110' : ''}`} />
           </div>
           <div className="flex items-center space-x-2">
             <NotificationCenter />

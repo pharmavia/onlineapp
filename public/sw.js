@@ -60,8 +60,8 @@ self.addEventListener('push', e => {
   e.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icons/icon.svg',
-      badge: '/icons/icon.svg',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/badge-72.png',
       tag: 'pharmavia-' + Date.now(),
       data: { url: data.url },
       vibrate: [100, 50, 100, 50, 100],

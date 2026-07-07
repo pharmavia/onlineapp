@@ -1,7 +1,7 @@
 {
   "name": "PharmaVia",
   "short_name": "PharmaVia",
-  "description": "Il tuo hub personale per la salute e la terapia",
+  "description": "La salute condivisa — il tuo hub personale per la terapia e la farmacia",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -12,16 +12,16 @@
   "categories": ["health", "medical"],
   "icons": [
     {
-      "src": "/icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "maskable"
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ],
   "shortcuts": [
@@ -30,14 +30,14 @@
       "short_name": "Terapia",
       "url": "/?tab=terapia",
       "description": "Gestisci il tuo piano terapeutico",
-      "icons": [{ "src": "/icons/icon.svg", "sizes": "any" }]
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Farmaci",
+      "name": "Salute",
       "short_name": "Salute",
       "url": "/?tab=salute",
       "description": "Vitali e salute",
-      "icons": [{ "src": "/icons/icon.svg", "sizes": "any" }]
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ],
   "prefer_related_applications": false

@@ -330,7 +330,7 @@ const App: React.FC = () => {
               if ('Notification' in window && Notification.permission === 'granted') {
                 new Notification(`Promemoria Farmaco`, {
                   body: `È il momento di prendere ${dose.medicationName} (${dose.dosage})`,
-                  icon: '/icons/icon.svg'
+                  icon: '/icons/icon-192.png'
                 });
               }
               notifiedDosesRef.current.add(dose.id);
@@ -343,7 +343,7 @@ const App: React.FC = () => {
                 
                 new Notification(`PharmaVia: Dose Saltata`, {
                   body: `${patientName} ha saltato la dose di ${dose.medicationName} delle ${dose.time}`,
-                  icon: '/icons/icon.svg'
+                  icon: '/icons/icon-192.png'
                 });
               }
               notifiedDosesRef.current.add(dose.id);
@@ -380,7 +380,7 @@ const App: React.FC = () => {
             const body = minsUntilDose > 0
               ? `Tra ${minsUntilDose} min: ${dose.medicationName} (${dose.dosage})`
               : `Adesso: ${dose.medicationName} (${dose.dosage})`;
-            new Notification('Promemoria Farmaco', { body, icon: '/icons/icon.svg' });
+            new Notification('Promemoria Farmaco', { body, icon: '/icons/icon-192.png' });
           }
           notifiedDosesRef.current.add(dose.id);
         }
@@ -398,7 +398,7 @@ const App: React.FC = () => {
         if ('Notification' in window && Notification.permission === 'granted') {
           new Notification(`PharmaVia: ${latest.title}`, {
             body: latest.message,
-            icon: '/icons/icon.svg'
+            icon: '/icons/icon-192.png'
           });
         }
         notifiedInternalNotifsRef.current.add(latest.id);
@@ -475,8 +475,8 @@ const App: React.FC = () => {
   if (isSyncing && !isPublicRoute) {
     return (
       <div className={`h-screen flex flex-col items-center justify-center space-y-6 transition-colors duration-500 ${settings.isDarkMode ? 'bg-[#041a11]' : 'bg-[#f8fafc]'}`}>
-        <Heart size={64} className="text-emerald-500 animate-pulse" fill="currentColor" />
-        <p className={`text-[11px] font-black uppercase tracking-[0.4em] opacity-30 ${settings.isDarkMode ? 'text-emerald-500' : 'text-slate-400'}`}>PharmaVia Secure Sync...</p>
+        <img src="/pharmavia-logo.png" alt="PharmaVia" className="w-48 animate-pulse" />
+        <p className={`text-[11px] font-black uppercase tracking-[0.4em] opacity-30 ${settings.isDarkMode ? 'text-emerald-500' : 'text-slate-400'}`}>Secure Sync...</p>
       </div>
     );
   }
