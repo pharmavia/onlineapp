@@ -82,7 +82,7 @@ CREATE POLICY push_sub_self ON public.push_subscriptions
 -- VERIFICATION — confirm everything is wired up before testing
 -- ================================================================
 
--- 1. All 12 tables present
+-- 1. All 13 tables present (including push_subscriptions)
 SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;
 
 -- 2. RLS enabled on every table (all rows → rls_enabled = true)
@@ -108,10 +108,10 @@ ORDER BY proname;
 -- SCRIPT 3 COMPLETE ✓  Next: Run 04_BOOTSTRAP_SUPER_ADMIN.sql
 -- ================================================================
 -- Expected results:
---   • 12 tables listed
+--   • 13 tables listed (push_subscriptions added in v2)
 --   • All tables: rls_enabled = true
 --   • profiles has 7 policies, all other tables have 5
 --   • on_auth_user_created trigger listed
---   • 3 helper functions listed
+--   • 3 helper functions listed: find_patient_by_code, is_caregiver_for_license, is_super_admin
 -- ================================================================
 
