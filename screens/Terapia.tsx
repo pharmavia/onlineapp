@@ -3,10 +3,62 @@ import React, { useState, useMemo } from 'react';
 import { 
   Plus, Package, Edit2, CheckCircle2, ShieldAlert, ShoppingBag, X, 
   Trash2, AlertTriangle, Loader2, Check, Archive, RotateCcw, ChevronDown, ChevronUp,
-  Truck, MapPin, Clock
+  Truck, MapPin
 } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { UserRole } from '../types';
+
+// ── Refill Status Tracker ─────────────────────────────────────────────────────
+// Defined BEFORE Terapia so it's in scope when Terapia renders it.
+const RefillStatusTracker: React.FC<{
+  request: import('../types').RefillRequest;
+  isDarkMode: boolean;
+  onCancel?: () => void;
+}> = ({ request, isDarkMode, onCancel }) => {
+  const isDelivery = request.fulfillmentType === 'DELIVERY';
+  const steps = [
+    { label: 'Inviata', done: true, active: false },
+    { label: 'Pronta', done: request.status !== 'PENDING', active: request.status === 'PENDING' },
+    { label: isDelivery ? 'Consegna' : 'Ritiro', done: request.status === 'PICKED_UP' || request.status === 'DELIVERED', active: request.status === 'READY' },
+  ];
+  const isReady = request.status === 'READY';
+  return (
+    <div className={`p-4 rounded-2xl border animate-in slide-in-from-bottom duration-200 ${isReady ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-amber-500/5 border-amber-500/20'}`}>
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center space-x-2">
+          {isDelivery && <Truck size={12} className="text-amber-500" />}
+          <p className={`text-xs font-black ${isReady ? 'text-emerald-600' : 'text-amber-600'}`}>
+            {isReady
+              ? isDelivery ? '🚚 Farmaco in arrivo!' : '✅ Pronto in farmacia!'
+              : '⏳ Farmacia in elaborazione...'}
+          </p>
+        </div>
+        {request.status === 'PENDING' && onCancel && (
+          <button onClick={onCancel} className="text-[9px] font-black text-rose-400 uppercase tracking-wider px-2 py-1 hover:text-rose-600 transition-colors">Annulla</button>
+        )}
+      </div>
+      <div className="flex items-center">
+        {steps.map((step, i) => (
+          <React.Fragment key={i}>
+            <div className="flex flex-col items-center">
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-black transition-all ${step.done ? 'bg-emerald-500 text-white' : step.active ? 'bg-amber-500 text-white animate-pulse' : (isDarkMode ? 'bg-slate-700 text-slate-500' : 'bg-slate-200 text-slate-400')}`}>
+                {step.done ? '✓' : i + 1}
+              </div>
+              <p className={`text-[8px] font-bold uppercase mt-1 ${step.done ? 'text-emerald-500' : step.active ? 'text-amber-500' : 'text-slate-400'}`}>{step.label}</p>
+            </div>
+            {i < 2 && <div className={`flex-1 h-0.5 mx-1 mb-3 rounded-full ${step.done ? 'bg-emerald-500' : 'bg-slate-200'}`} />}
+          </React.Fragment>
+        ))}
+      </div>
+      {request.deliveryAddress && (
+        <p className={`text-[10px] font-semibold mt-2 flex items-center space-x-1 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+          <MapPin size={10} className="shrink-0" /><span>{request.deliveryAddress}</span>
+        </p>
+      )}
+    </div>
+  );
+};
+// ─────────────────────────────────────────────────────────────────────────────
 
 interface TerapiaProps {
   onAddClick: (medId?: string | null) => void;
@@ -509,55 +561,6 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   );
 };
 
-// ── Refill Status Tracker ─────────────────────────────────────────────────────
-const RefillStatusTracker: React.FC<{
-  request: import('../types').RefillRequest;
-  isDarkMode: boolean;
-  onCancel?: () => void;
-}> = ({ request, isDarkMode, onCancel }) => {
-  const isDelivery = request.fulfillmentType === 'DELIVERY';
-  const steps = [
-    { label: 'Inviata', done: true, active: false },
-    { label: 'Pronta', done: request.status !== 'PENDING', active: request.status === 'PENDING' },
-    { label: isDelivery ? 'Consegna' : 'Ritiro', done: request.status === 'PICKED_UP' || request.status === 'DELIVERED', active: request.status === 'READY' },
-  ];
-  const isReady = request.status === 'READY';
-  return (
-    <div className={`p-4 rounded-2xl border animate-in slide-in-from-bottom duration-200 ${isReady ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-amber-500/5 border-amber-500/20'}`}>
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center space-x-2">
-          {isDelivery && <Truck size={12} className="text-amber-500" />}
-          <p className={`text-xs font-black ${isReady ? 'text-emerald-600' : 'text-amber-600'}`}>
-            {isReady
-              ? isDelivery ? '🚚 Farmaco in arrivo!' : '✅ Pronto in farmacia!'
-              : '⏳ Farmacia in elaborazione...'}
-          </p>
-        </div>
-        {request.status === 'PENDING' && onCancel && (
-          <button onClick={onCancel} className="text-[9px] font-black text-rose-400 uppercase tracking-wider px-2 py-1 hover:text-rose-600 transition-colors">Annulla</button>
-        )}
-      </div>
-      <div className="flex items-center">
-        {steps.map((step, i) => (
-          <React.Fragment key={i}>
-            <div className="flex flex-col items-center">
-              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-black transition-all ${step.done ? 'bg-emerald-500 text-white' : step.active ? 'bg-amber-500 text-white animate-pulse' : (isDarkMode ? 'bg-slate-700 text-slate-500' : 'bg-slate-200 text-slate-400')}`}>
-                {step.done ? '✓' : i + 1}
-              </div>
-              <p className={`text-[8px] font-bold uppercase mt-1 ${step.done ? 'text-emerald-500' : step.active ? 'text-amber-500' : 'text-slate-400'}`}>{step.label}</p>
-            </div>
-            {i < 2 && <div className={`flex-1 h-0.5 mx-1 mb-3 rounded-full ${i === 0 && step.done ? 'bg-emerald-500' : i === 1 && step.done ? 'bg-emerald-500' : 'bg-slate-200'}`} />}
-          </React.Fragment>
-        ))}
-      </div>
-      {request.deliveryAddress && (
-        <p className={`text-[10px] font-semibold mt-2 flex items-center space-x-1 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-          <MapPin size={10} className="shrink-0" /><span>{request.deliveryAddress}</span>
-        </p>
-      )}
-    </div>
-  );
-};
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default Terapia;

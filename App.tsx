@@ -330,7 +330,7 @@ const App: React.FC = () => {
               if ('Notification' in window && Notification.permission === 'granted') {
                 new Notification(`Promemoria Farmaco`, {
                   body: `È il momento di prendere ${dose.medicationName} (${dose.dosage})`,
-                  icon: '/icon-192x192.png'
+                  icon: '/icons/icon.svg'
                 });
               }
               notifiedDosesRef.current.add(dose.id);
@@ -343,7 +343,7 @@ const App: React.FC = () => {
                 
                 new Notification(`PharmaVia: Dose Saltata`, {
                   body: `${patientName} ha saltato la dose di ${dose.medicationName} delle ${dose.time}`,
-                  icon: '/icon-192x192.png'
+                  icon: '/icons/icon.svg'
                 });
               }
               notifiedDosesRef.current.add(dose.id);
@@ -380,7 +380,7 @@ const App: React.FC = () => {
             const body = minsUntilDose > 0
               ? `Tra ${minsUntilDose} min: ${dose.medicationName} (${dose.dosage})`
               : `Adesso: ${dose.medicationName} (${dose.dosage})`;
-            new Notification('Promemoria Farmaco', { body, icon: '/icon-192x192.png' });
+            new Notification('Promemoria Farmaco', { body, icon: '/icons/icon.svg' });
           }
           notifiedDosesRef.current.add(dose.id);
         }
@@ -398,7 +398,7 @@ const App: React.FC = () => {
         if ('Notification' in window && Notification.permission === 'granted') {
           new Notification(`PharmaVia: ${latest.title}`, {
             body: latest.message,
-            icon: '/icon-192x192.png'
+            icon: '/icons/icon.svg'
           });
         }
         notifiedInternalNotifsRef.current.add(latest.id);
@@ -569,7 +569,7 @@ const App: React.FC = () => {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <div className={`flex flex-col h-screen max-w-md mx-auto relative overflow-hidden transition-all duration-500 ${settings.isDarkMode ? 'dark bg-[#041a11]' : 'bg-[#f8fafc]'} ${settings.largeText ? 'large-text' : ''}`} onClick={(e) => {
+      <div className={`flex flex-col h-screen max-w-md mx-auto relative transition-all duration-500 ${settings.isDarkMode ? 'dark bg-[#041a11]' : 'bg-[#f8fafc]'} ${settings.largeText ? 'large-text' : ''}`} onClick={(e) => {
         if (settings.ttsEnabled) {
           const target = e.target as HTMLElement;
           const text = target.innerText || target.getAttribute('aria-label');
@@ -593,7 +593,7 @@ const App: React.FC = () => {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto pb-24 px-4 pt-6 no-scrollbar">{renderScreen()}</main>
+        <main className="flex-1 overflow-y-auto pb-28 px-4 pt-6 no-scrollbar">{renderScreen()}</main>
         
         {!isAddingMed && currentUser?.id && (
           <Suspense fallback={<div className="h-20 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800" />}>
