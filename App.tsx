@@ -275,6 +275,20 @@ const App: React.FC = () => {
   const [authFlowType, setAuthFlowType] = useState<'none' | 'invite' | 'recovery'>(_initialUrlAuthType);
   const [authFlowSession, setAuthFlowSession] = useState<any>(null);
 
+  // Permanent listener for PASSWORD_RECOVERY event emitted by the Supabase client
+  // after it completes a PKCE code exchange (when ?code= is in the URL instead of #type=recovery).
+  // This runs regardless of _initialUrlAuthType so PKCE recovery links always work.
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY' && session) {
+        setAuthFlowType('recovery');
+        setAuthFlowSession(session);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const syncRef = useRef(false);
   const notifiedDosesRef = useRef<Set<string>>(new Set());
   const notifiedInternalNotifsRef = useRef<Set<string>>(new Set());

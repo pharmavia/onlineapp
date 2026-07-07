@@ -55,6 +55,19 @@ const Onboarding: React.FC = () => {
     if (e) e.preventDefault();
     setError(''); setSuccess('');
     
+    if (showForgot) {
+      if (!email.trim()) { setError("INSERISCI LA TUA EMAIL"); return; }
+      setIsLoading(true);
+      const res = await forgotPassword(email.trim());
+      setIsLoading(false);
+      if (res.success) {
+        setSuccess("EMAIL INVIATA! CONTROLLA LA TUA CASELLA DI POSTA.");
+      } else {
+        setError(res.error?.toUpperCase() || "ERRORE INVIO EMAIL");
+      }
+      return;
+    }
+
     if (mode === 'forceReset') {
        if (password !== confirmPassword) { setError("LE PASSWORD NON COINCIDONO"); return; }
        if (password.length < 6) { setError("PASSWORD TROPPO CORTA (MIN 6 CARATTERI)"); return; }
@@ -180,7 +193,7 @@ const Onboarding: React.FC = () => {
           </div>
         )}
 
-        {(mode === 'auth' || mode === 'admin') && (
+        {(mode === 'auth' || mode === 'admin') && !showForgot && (
           <form onSubmit={handleAction} className="space-y-4 pt-4 pb-6 animate-in slide-in-from-right duration-500">
             <div className="flex items-center justify-between">
               <h2 className="text-3xl font-black tracking-tight">{mode === 'admin' ? 'Master Access' : (isLogin ? 'Bentornato' : 'Crea Profilo')}</h2>
@@ -254,6 +267,42 @@ const Onboarding: React.FC = () => {
 
             <button type="submit" disabled={isLoading} className="w-full py-6 bg-emerald-500 text-white rounded-md font-black text-xl shadow-xl flex items-center justify-center space-x-3 active:scale-95 transition-all">
               {isLoading ? <Loader2 className="animate-spin" /> : <span>{isLogin || mode === 'admin' ? 'Accedi' : 'Registrati'}</span>}
+              <ChevronRight size={24} />
+            </button>
+
+            {isLogin && mode !== 'admin' && (
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => { setShowForgot(true); setError(''); setSuccess(''); }}
+                  className={`text-[11px] font-bold underline underline-offset-4 transition-colors ${settings.isDarkMode ? 'text-white/40 hover:text-emerald-400' : 'text-slate-400 hover:text-emerald-600'}`}
+                >
+                  Password dimenticata?
+                </button>
+              </div>
+            )}
+          </form>
+        )}
+
+        {showForgot && (
+          <form onSubmit={handleAction} className="space-y-5 pt-4 pb-6 animate-in slide-in-from-right duration-500">
+            <div>
+              <h2 className="text-3xl font-black tracking-tight">Reimposta Password</h2>
+              <p className={`text-[11px] font-medium mt-2 leading-relaxed ${settings.isDarkMode ? 'text-white/50' : 'text-slate-500'}`}>
+                Inserisci la tua email e ti invieremo un link per reimpostare la password.
+              </p>
+            </div>
+
+            {error && <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-md text-red-500 font-bold text-center uppercase text-[10px]">{error}</div>}
+            {success && <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-md text-emerald-500 font-bold text-center uppercase text-[10px]">{success}</div>}
+
+            <div className="relative">
+              <Mail size={20} className="absolute left-5 top-6 opacity-30" />
+              <input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} className={inputClass} />
+            </div>
+
+            <button type="submit" disabled={isLoading || !email.trim()} className="w-full py-6 bg-emerald-500 text-white rounded-md font-black text-xl shadow-xl flex items-center justify-center space-x-3 active:scale-95 transition-all disabled:opacity-40">
+              {isLoading ? <Loader2 className="animate-spin" /> : <span>Invia Email di Reset</span>}
               <ChevronRight size={24} />
             </button>
           </form>

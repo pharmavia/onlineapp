@@ -932,9 +932,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       
       addMedication: async (med) => {
         const { error } = await supabase.from('medications').insert({
-          patient_id: med.patientId, name: med.name, dosage: med.dosage, instructions: med.instructions, frequency: med.frequency,
-          times: med.times, days: med.days, remaining_doses: med.remainingDoses, total_doses: med.totalDoses, added_by: med.addedBy,
-          preferred_pharmacy_id: med.preferredPharmacyId, is_archived: false
+          patient_id: med.patientId, name: med.name, dosage: med.dosage, instructions: med.instructions || null, frequency: med.frequency,
+          times: med.times, days: med.days, remaining_doses: med.remainingDoses, total_doses: med.totalDoses,
+          added_by: med.addedBy || null,
+          preferred_pharmacy_id: med.preferredPharmacyId || null, is_archived: false
         });
         if (error) {
           console.error("Add medication error:", error);
@@ -955,7 +956,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           dbUpdates.total_doses = updates.totalDoses;
           // DON'T auto-sync remaining_doses - only update it if explicitly provided
         }
-        if (updates.preferredPharmacyId !== undefined) dbUpdates.preferred_pharmacy_id = updates.preferredPharmacyId;
+        if (updates.preferredPharmacyId !== undefined) dbUpdates.preferred_pharmacy_id = updates.preferredPharmacyId || null;
         if (updates.isArchived !== undefined) dbUpdates.is_archived = updates.isArchived;
         const { error } = await supabase.from('medications').update(dbUpdates).eq('id', id);
         if (error) {
