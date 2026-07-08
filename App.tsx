@@ -393,10 +393,24 @@ const App: React.FC = () => {
     return () => clearInterval(timer);
   }, [onboarded, currentUser?.id, currentUser?.role, doses]);
   const { notifications } = usePharmaviaStore();
+  const initialNotifsSeededRef = useRef(false);
   useEffect(() => {
-    if (onboarded && notifications.length > 0) {
-      // Find the most recent unread notification that we haven't notified about yet
-      const latest = notifications[0]; 
+    // Wait until initial sync completes so we don't re-fire pushes for
+    // notifications the user has already seen in a previous session.
+    if (isSyncing) return;
+    if (!onboarded) return;
+
+    if (!initialNotifsSeededRef.current) {
+      // Seed the ref with every currently-known notification ID.
+      // This prevents firing a push on app open for stale unread notifications.
+      notifications.forEach(n => notifiedInternalNotifsRef.current.add(n.id));
+      initialNotifsSeededRef.current = true;
+      return; // Don't fire any push this round
+    }
+
+    if (notifications.length > 0) {
+      // Only fire a push for genuinely new notifications (arrived via realtime)
+      const latest = notifications[0];
       if (!latest.read && !notifiedInternalNotifsRef.current.has(latest.id)) {
         if ('Notification' in window && Notification.permission === 'granted') {
           new Notification(`PharmaVia: ${latest.title}`, {
@@ -406,16 +420,14 @@ const App: React.FC = () => {
         }
         notifiedInternalNotifsRef.current.add(latest.id);
       }
-      
-      // Cleanup ref for old notifications not in current list
+
+      // Cleanup ref for notifications no longer in the list
       const currentIds = new Set(notifications.map(n => n.id));
       for (const id of notifiedInternalNotifsRef.current) {
-        if (!currentIds.has(id)) {
-          notifiedInternalNotifsRef.current.delete(id);
-        }
+        if (!currentIds.has(id)) notifiedInternalNotifsRef.current.delete(id);
       }
     }
-  }, [onboarded, notifications]);
+  }, [onboarded, notifications, isSyncing]);
 
   useEffect(() => {
     if (onboarded && currentUser?.id) {
@@ -618,7 +630,10 @@ const App: React.FC = () => {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <div className={`flex flex-col h-screen max-w-md mx-auto relative transition-all duration-500 ${settings.isDarkMode ? 'dark bg-[#041a11]' : 'bg-[#f8fafc]'} ${settings.largeText ? 'large-text' : ''}`} onClick={(e) => {
+      <div
+        className={`flex flex-col h-screen max-w-md mx-auto relative transition-all duration-500 ${settings.isDarkMode ? 'dark bg-[#041a11]' : 'bg-[#f8fafc]'} ${settings.largeText ? 'large-text' : ''}`}
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+        onClick={(e) => {
         if (settings.ttsEnabled) {
           const target = e.target as HTMLElement;
           const text = target.innerText || target.getAttribute('aria-label');

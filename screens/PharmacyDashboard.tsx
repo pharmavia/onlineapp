@@ -324,7 +324,10 @@ const PharmacyDashboard: React.FC = () => {
   };
 
   return (
-    <div className={`h-screen flex overflow-hidden font-sans transition-colors duration-300 ${settings.isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-900'}`} onClick={(e) => {
+    <div
+      className={`h-screen flex overflow-hidden font-sans transition-colors duration-300 ${settings.isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-900'}`}
+      style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+      onClick={(e) => {
       if (settings.ttsEnabled) {
         const target = e.target as HTMLElement;
         const text = target.innerText || target.getAttribute('aria-label');
@@ -1113,7 +1116,7 @@ const PharmacyDashboard: React.FC = () => {
 
         {/* ── Mobile Bottom Nav ───────────────────────────────────────────── */}
         <div className={`fixed bottom-0 left-0 right-0 z-20 md:hidden border-t shadow-2xl ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'}`}>
-          <div className="flex">
+          <div className="flex" style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }}>
             {([
               { icon: LayoutDashboard, label: 'Dashboard', tab: 'overview' as const, count: 0 },
               { icon: Package, label: 'Ordini', tab: 'refills' as const, count: activeRefills.length },

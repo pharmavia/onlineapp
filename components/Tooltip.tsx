@@ -14,6 +14,12 @@ const Tooltip: React.FC<TooltipProps> = ({ text, children, position = 'top' }) =
   const tooltipRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
 
+  // Tooltips are hover-only — disable on touch/mobile devices to prevent
+  // them sticking after a tap and overflowing off screen edges.
+  const [isHoverDevice] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  );
+
   const getPositionClasses = () => {
     switch (position) {
       case 'top': return 'bottom-full left-1/2 -translate-x-1/2 mb-2';
@@ -27,12 +33,12 @@ const Tooltip: React.FC<TooltipProps> = ({ text, children, position = 'top' }) =
   return (
     <div 
       className="relative inline-block"
-      onMouseEnter={() => setIsVisible(true)}
+      onMouseEnter={() => isHoverDevice && setIsVisible(true)}
       onMouseLeave={() => setIsVisible(false)}
       ref={triggerRef}
     >
       {children}
-      {isVisible && (
+      {isVisible && isHoverDevice && (
         <div 
           ref={tooltipRef}
           className={`absolute z-[1000] px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest whitespace-nowrap pointer-events-none animate-in fade-in zoom-in duration-200 shadow-xl ${
