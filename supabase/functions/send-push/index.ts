@@ -23,9 +23,21 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
     );
 
-    const { userId, title, body, url } = await req.json();
+    const { userId, title, body, url, notification } = await req.json();
     if (!userId || !title) {
       return new Response(JSON.stringify({ error: 'userId and title are required' }), { status: 400, headers: CORS });
+    }
+
+    // If a notification payload is provided, persist it to the DB using the
+    // service-role client (bypasses RLS — safe since this function is server-side).
+    if (notification?.title && notification?.message) {
+      await supabase.from('user_notifications').insert({
+        user_id: userId,
+        title: notification.title,
+        message: notification.message,
+        type: notification.type || 'system',
+        read: false,
+      });
     }
 
     // Fetch all push subscriptions for this user

@@ -452,6 +452,9 @@ const App: React.FC = () => {
         // 600 ms grace period for iOS WiFi to reconnect before fetching
         setTimeout(() => {
           fetchInitialData(true);
+          // Also refresh notifications specifically so cleared notifications
+          // don't re-appear from localStorage if the DB delete hasn't landed yet
+          usePharmaviaStore.getState().fetchNotifications(0);
           usePharmaviaStore.setState({ supabaseOffline: false });
         }, 600);
       }
@@ -639,7 +642,7 @@ const App: React.FC = () => {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto pb-28 px-4 pt-6 no-scrollbar">{renderScreen()}</main>
+        <main className="flex-1 overflow-y-auto no-scrollbar px-4 pt-6" style={{ paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 7rem), 7rem)' }}>{renderScreen()}</main>
         
         {!isAddingMed && currentUser?.id && (
           <Suspense fallback={<div className="h-20 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800" />}>

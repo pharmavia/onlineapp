@@ -363,18 +363,26 @@ const PharmacyDashboard: React.FC = () => {
       <main className={`flex-1 overflow-y-auto no-scrollbar relative transition-colors duration-300 ${settings.isDarkMode ? 'bg-slate-950' : 'bg-slate-50'}`}>
 
         {/* ── Mobile Header (visible only on mobile) ───────────────────────── */}
-        <div className={`md:hidden sticky top-0 z-10 px-4 py-3.5 flex justify-between items-center border-b shadow-sm ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'}`}>
-          <div className="flex items-center space-x-3">
-            <img src="/pharmavia-logo.png" alt="PharmaVia" className={`h-7 w-auto ${settings.isDarkMode ? 'brightness-110' : ''}`} />
+        <div className={`md:hidden sticky top-0 z-10 px-4 py-3 flex justify-between items-center border-b shadow-sm ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'}`}>
+          <div className="flex flex-col min-w-0">
+            <img src="/pharmavia-logo.png" alt="PharmaVia" className={`h-6 w-auto mb-0.5 ${settings.isDarkMode ? 'brightness-110' : ''}`} />
+            <p className={`text-[10px] font-bold uppercase truncate max-w-[140px] ${settings.isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}>{myPharmacy?.name}</p>
           </div>
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5">
             <NotificationCenter />
             <button onClick={() => fetchInitialData(true)} className={`p-2.5 rounded-xl ${settings.isDarkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-400'}`}>
               <RefreshCcw size={16} />
             </button>
+            <button
+              onClick={logout}
+              className={`p-2.5 rounded-xl flex items-center space-x-1.5 transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:bg-rose-500/20 hover:text-rose-400' : 'bg-slate-100 text-slate-400 hover:bg-rose-50 hover:text-rose-500'}`}
+              aria-label="Logout"
+            >
+              <LogOut size={16} />
+            </button>
           </div>
         </div>
-        <header className={`sticky top-0 z-10 border-b px-8 py-6 flex justify-between items-center shadow-sm transition-colors duration-300 ${settings.isDarkMode ? 'bg-brand-dark/80 backdrop-blur-md border-emerald-500/10' : 'bg-white border-slate-200'}`}>
+        <header className={`hidden md:flex sticky top-0 z-10 border-b px-8 py-6 justify-between items-center shadow-sm transition-colors duration-300 ${settings.isDarkMode ? 'bg-brand-dark/80 backdrop-blur-md border-emerald-500/10' : 'bg-white border-slate-200'}`}>
            <div>
               <h1 className={`text-2xl font-display font-extrabold ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{myPharmacy?.name}</h1>
               <div className="flex items-center space-x-3 mt-1">

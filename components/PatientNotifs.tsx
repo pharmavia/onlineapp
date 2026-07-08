@@ -50,22 +50,22 @@ const PatientNotifs: React.FC<PatientNotifsProps> = ({ onClose }) => {
   const totalNotifs = (isCaregiver ? 0 : requests.length) + missedDoses.length + notifications.length;
 
   return (
-    <div className="fixed inset-0 z-[250] bg-black/95 backdrop-blur-xl flex items-end sm:items-center justify-center p-4 animate-in fade-in duration-300">
-      <div className={`w-full max-w-lg ${modalBg} rounded-md p-8 shadow-2xl border-2 ${settings.isDarkMode ? 'border-emerald-900/30' : 'border-slate-100'} animate-in slide-in-from-bottom duration-400`}>
-        <div className="flex justify-between items-center mb-10">
+    <div className="fixed inset-0 z-[250] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-300">
+      <div className={`w-full max-w-lg ${modalBg} rounded-2xl p-6 shadow-2xl border ${settings.isDarkMode ? 'border-emerald-900/30' : 'border-slate-100'} animate-in slide-in-from-bottom-4 duration-300`}>
+        <div className="flex justify-between items-center mb-5">
           <div className="flex items-center space-x-3">
-            <div className="p-3 bg-emerald-500/10 text-emerald-500 rounded-md">
-              <Bell size={24} />
+            <div className="p-2.5 bg-emerald-500/10 text-emerald-500 rounded-xl">
+              <Bell size={22} />
             </div>
-            <h2 className={`text-2xl font-black tracking-tight ${textColor}`}>Centro Notifiche</h2>
+            <h2 className={`text-xl font-black tracking-tight ${textColor}`}>Centro Notifiche</h2>
           </div>
-          <button onClick={onClose} className="p-3 bg-emerald-500/10 text-emerald-500 rounded-md active:scale-90"><X size={24} /></button>
+          <button onClick={onClose} className="p-2.5 bg-emerald-500/10 text-emerald-500 rounded-xl active:scale-90"><X size={20} /></button>
         </div>
 
-        <div className="space-y-8 max-h-[65vh] overflow-y-auto no-scrollbar pb-10">
+        <div className="space-y-5 max-h-[70vh] overflow-y-auto no-scrollbar pb-2">
           {/* Missed Dose Alerts */}
           {missedDoses.length > 0 && (
-            <div className="space-y-4">
+            <div className="space-y-3">
                <h3 className="text-[10px] font-black uppercase tracking-[0.4em] opacity-40 px-2 flex items-center justify-between">
                  <div className="flex items-center space-x-2">
                     <AlertTriangle size={12} className="text-red-500" />
@@ -78,9 +78,9 @@ const PatientNotifs: React.FC<PatientNotifsProps> = ({ onClose }) => {
                {missedDoses.map(dose => {
                  const patient = isCaregiver ? connections.find(c => c.patientId === dose.patientId) : null;
                  return (
-                   <div key={dose.id} className={`p-5 rounded-md border flex items-center justify-between group ${settings.isDarkMode ? 'bg-red-500/5 border-red-500/10' : 'bg-red-50 border-red-100'}`}>
-                      <div className="flex items-center space-x-4 flex-1">
-                         <div className="w-10 h-10 rounded-md bg-red-500/10 text-red-500 flex items-center justify-center shrink-0"><Clock size={18} /></div>
+                   <div key={dose.id} className={`p-4 rounded-xl border flex items-center justify-between group ${settings.isDarkMode ? 'bg-red-500/5 border-red-500/10' : 'bg-red-50 border-red-100'}`}>
+                      <div className="flex items-center space-x-3 flex-1">
+                         <div className="w-9 h-9 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center shrink-0"><Clock size={16} /></div>
                          <div className="min-w-0 flex-1">
                             <p className={`font-black leading-none text-sm truncate ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{dose.medicationName}</p>
                             <p className="text-[10px] font-medium text-red-500/80 mt-1">
@@ -100,28 +100,28 @@ const PatientNotifs: React.FC<PatientNotifsProps> = ({ onClose }) => {
             </div>
           )}
 
-          {/* Caregiver Requests (Only for patients) */}
-          {!isCaregiver && (
-            <div className="space-y-4">
+          {/* Caregiver Requests (Only for patients, only when pending) */}
+          {!isCaregiver && requests.length > 0 && (
+            <div className="space-y-3">
               <h3 className="text-[10px] font-black uppercase tracking-[0.4em] opacity-40 px-2 flex items-center space-x-2">
                 <UserPlus size={12} className="text-emerald-500" />
                 <span>Richieste Caregiver</span>
               </h3>
               {requests.map((req) => (
-                <div key={req.id} className={`p-6 rounded-md border ${settings.isDarkMode ? 'bg-emerald-950/20 border-emerald-900/20' : 'bg-slate-50 border-slate-200'} space-y-6`}>
-                  <div className="flex items-center space-x-4">
-                    <div className="w-14 h-14 rounded-md bg-emerald-500 flex items-center justify-center text-white font-black text-xl">
+                <div key={req.id} className={`p-4 rounded-xl border ${settings.isDarkMode ? 'bg-emerald-950/20 border-emerald-900/20' : 'bg-slate-50 border-slate-200'} space-y-4`}>
+                  <div className="flex items-center space-x-3">
+                    <div className="w-11 h-11 rounded-xl bg-emerald-500 flex items-center justify-center text-white font-black text-lg">
                       {req.caregiverName.charAt(0)}
                     </div>
                     <div>
-                      <h4 className={`font-black text-lg ${textColor}`}>{req.caregiverName}</h4>
+                      <h4 className={`font-black text-base ${textColor}`}>{req.caregiverName}</h4>
                       <p className="text-[10px] font-bold uppercase text-emerald-500 opacity-60">Vuole assisterti</p>
                     </div>
                   </div>
 
-                  <div className="p-4 bg-emerald-500/5 rounded-md border border-emerald-500/10 space-y-3">
+                  <div className="p-3 bg-emerald-500/5 rounded-xl border border-emerald-500/10 space-y-2">
                     <p className="text-[10px] font-black uppercase text-emerald-500/40 tracking-widest flex items-center space-x-2">
-                      <ShieldCheck size={14} />
+                      <ShieldCheck size={12} />
                       <span>Permessi Richiesti</span>
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -130,40 +130,37 @@ const PatientNotifs: React.FC<PatientNotifsProps> = ({ onClose }) => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4 pt-2">
+                  <div className="grid grid-cols-2 gap-3">
                     <button 
                       onClick={() => rejectRequest(req.id)}
                       disabled={isInitialDataLoading}
-                      className="py-4 rounded-md bg-red-500/10 text-red-500 font-black text-[10px] uppercase tracking-widest border border-red-500/20 active:scale-95 transition-all disabled:opacity-30"
+                      className="py-3 rounded-xl bg-red-500/10 text-red-500 font-black text-[10px] uppercase tracking-widest border border-red-500/20 active:scale-95 transition-all disabled:opacity-30"
                     >
                       Rifiuta
                     </button>
                     <button 
                       onClick={() => approveRequest(req.id)}
                       disabled={isInitialDataLoading}
-                      className="py-4 rounded-md bg-emerald-500 text-white font-black text-[10px] uppercase tracking-widest shadow-lg shadow-emerald-500/20 active:scale-95 transition-all disabled:opacity-30"
+                      className="py-3 rounded-xl bg-emerald-500 text-white font-black text-[10px] uppercase tracking-widest shadow-lg shadow-emerald-500/20 active:scale-95 transition-all disabled:opacity-30"
                     >
                       Approva
                     </button>
                   </div>
                 </div>
               ))}
-              {requests.length === 0 && !missedDoses.length && notifications.length === 0 && (
-                <p className="text-[10px] font-bold opacity-20 uppercase tracking-widest text-center py-4">Nessuna richiesta pendente</p>
-              )}
             </div>
           )}
 
           {totalNotifs === 0 && (
-            <div className="py-20 text-center opacity-30 flex flex-col items-center space-y-4">
-              <Bell size={48} />
-              <p className={`text-lg font-black ${textColor}`}>Il tuo vault è aggiornato</p>
+            <div className="py-16 text-center opacity-30 flex flex-col items-center space-y-3">
+              <Bell size={40} />
+              <p className={`text-base font-black ${textColor}`}>Il tuo vault è aggiornato</p>
             </div>
           )}
 
           {/* Aggiornamenti Section */}
           {notifications.length > 0 && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               <div className="flex items-center justify-between px-2">
                 <h3 className="text-[10px] font-black uppercase tracking-[0.4em] opacity-40 flex items-center space-x-2">
                   <Bell size={12} className="text-emerald-500" />
@@ -179,14 +176,14 @@ const PatientNotifs: React.FC<PatientNotifsProps> = ({ onClose }) => {
               {notifications.map(n => (
                 <div 
                   key={n.id} 
-                  className={`p-5 rounded-md border flex items-center justify-between group transition-all relative ${settings.isDarkMode ? 'bg-emerald-500/5 border-emerald-500/10' : 'bg-emerald-50 border-emerald-100'} ${!n.read ? 'ring-1 ring-emerald-500/30' : ''}`}
+                  className={`p-4 rounded-xl border flex items-center justify-between group transition-all relative ${settings.isDarkMode ? 'bg-emerald-500/5 border-emerald-500/10' : 'bg-emerald-50 border-emerald-100'} ${!n.read ? 'ring-1 ring-emerald-500/30' : ''}`}
                 >
                   <div 
                     onClick={() => markNotificationAsRead(n.id)}
-                    className="flex items-center space-x-4 flex-1 cursor-pointer pr-4"
+                    className="flex items-center space-x-3 flex-1 cursor-pointer pr-3"
                   >
-                    <div className="w-10 h-10 rounded-md bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
-                      <ShieldCheck size={18} />
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                      <ShieldCheck size={16} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className={`font-black leading-none text-sm ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{n.title}</p>
@@ -195,17 +192,17 @@ const PatientNotifs: React.FC<PatientNotifsProps> = ({ onClose }) => {
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center space-x-2 shrink-0">
+                  <div className="flex items-center space-x-1.5 shrink-0">
                     {!n.read && <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />}
                     <button 
                       onClick={(e) => {
                         e.stopPropagation();
                         deleteNotification(n.id);
                       }}
-                      className="p-2 text-slate-400 hover:text-rose-500 transition-colors"
+                      className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors"
                       title="Elimina"
                     >
-                      <X size={18} />
+                      <X size={16} />
                     </button>
                   </div>
                 </div>

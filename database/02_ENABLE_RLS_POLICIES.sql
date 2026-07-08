@@ -202,7 +202,7 @@ FOR SELECT USING (
 CREATE POLICY doses_insert ON public.doses
 FOR INSERT WITH CHECK (
   patient_id = auth.uid()
-  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid())
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid() AND (permissions->>'canAdd')::boolean = true)
 );
 
 CREATE POLICY doses_update ON public.doses
@@ -214,7 +214,7 @@ FOR UPDATE USING (
 CREATE POLICY doses_delete ON public.doses
 FOR DELETE USING (
   patient_id = auth.uid()
-  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid())
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = doses.patient_id AND caregiver_id = auth.uid() AND (permissions->>'edit')::boolean = true)
 );
 
 CREATE POLICY doses_super_admin ON public.doses
@@ -232,7 +232,7 @@ FOR SELECT USING (
 CREATE POLICY vitals_insert ON public.vitals
 FOR INSERT WITH CHECK (
   patient_id = auth.uid()
-  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = vitals.patient_id AND caregiver_id = auth.uid())
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = vitals.patient_id AND caregiver_id = auth.uid() AND (permissions->>'edit')::boolean = true)
 );
 
 CREATE POLICY vitals_update ON public.vitals
@@ -251,7 +251,7 @@ CREATE POLICY connections_read ON public.connections
 FOR SELECT USING (caregiver_id = auth.uid() OR patient_id = auth.uid());
 
 CREATE POLICY connections_insert ON public.connections
-FOR INSERT WITH CHECK (caregiver_id = auth.uid() OR patient_id = auth.uid());
+FOR INSERT WITH CHECK (patient_id = auth.uid());
 
 CREATE POLICY connections_update ON public.connections
 FOR UPDATE USING (patient_id = auth.uid());
@@ -420,8 +420,14 @@ FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 CREATE POLICY user_notifications_read ON public.user_notifications
 FOR SELECT USING (user_id = auth.uid());
 
+-- Cross-user notification inserts are handled server-side by the send-push
+-- Edge Function (service-role key bypasses RLS). Client-side inserts are
+-- restricted to the authenticated user's own notifications only.
 CREATE POLICY user_notifications_insert ON public.user_notifications
-FOR INSERT WITH CHECK (true);
+FOR INSERT WITH CHECK (
+  user_id = auth.uid()
+  OR public.is_super_admin()
+);
 
 CREATE POLICY user_notifications_update ON public.user_notifications
 FOR UPDATE USING (user_id = auth.uid());

@@ -299,15 +299,16 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       clearNotifications: async () => {
         const user = get().currentUser;
         // Clear local state immediately (optimistic) so UI responds at once
-        set({ notifications: [] });
+        set({ notifications: [], hasMoreNotifications: false });
         if (user) {
           const { error } = await supabase.from('user_notifications').delete().eq('user_id', user.id);
           if (error) {
             console.error("Clear notifications error:", error);
           }
           // Re-assert the cleared state after the DB delete in case a realtime
-          // event smuggled stale rows back into state during the async delete
-          set({ notifications: [] });
+          // event smuggled stale rows back into state during the async delete.
+          // Also reset the notified refs so old notifications don't re-fire as push.
+          set({ notifications: [], hasMoreNotifications: false, notificationPage: 0 });
         }
       },
 
@@ -1040,21 +1041,20 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             return { success: false, error: error.message };
           }
 
-          // Notify pharmacy admin via in-app notification + push
+          // Notify pharmacy admin via in-app notification + push (server-side insert via Edge Function)
           const pharmacyRecord = get().pharmacies.find(p => p.id === pharmacyId);
           if (pharmacyRecord?.adminId) {
             const deliveryNote = fulfillmentType === 'DELIVERY' ? ' (Consegna a domicilio)' : '';
-            supabase.from('user_notifications').insert({
-              user_id: pharmacyRecord.adminId,
-              title: 'Nuova Richiesta Refill',
-              message: `${patient?.name || 'Paziente'}: ${med?.name || 'Farmaco'}${deliveryNote}`,
-              type: 'refill',
-              read: false,
-            }).then(() => {
-              supabase.functions.invoke('send-push', {
-                body: { userId: pharmacyRecord.adminId, title: 'Nuova Richiesta', body: `${patient?.name}: ${med?.name}${deliveryNote}` }
-              }).catch(() => {});
-            });
+            const notifTitle = 'Nuova Richiesta Refill';
+            const notifMsg = `${patient?.name || 'Paziente'}: ${med?.name || 'Farmaco'}${deliveryNote}`;
+            supabase.functions.invoke('send-push', {
+              body: {
+                userId: pharmacyRecord.adminId,
+                title: 'Nuova Richiesta',
+                body: notifMsg,
+                notification: { title: notifTitle, message: notifMsg, type: 'refill' },
+              }
+            }).catch(() => {});
           }
 
           await get().fetchInitialData();
@@ -1067,6 +1067,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
       },
       updateRefillStatus: async (id, status) => {
+        // Optimistic update so the UI reacts instantly
+        set(state => ({
+          refillRequests: state.refillRequests.map(r => r.id === id ? { ...r, status } : r)
+        }));
         const { error } = await supabase.from('refill_requests').update({ status }).eq('id', id);
         if (error) {
           console.error("Update Refill Status Error:", error);
@@ -1109,24 +1113,29 @@ export const usePharmaviaStore = create<PharmaviaState>()(
               ? (isDelivery ? `${refill.medicationName} è stato preparato e sarà presto consegnato.` : `${refill.medicationName} è pronto da ritirare in farmacia!`)
               : status === 'DELIVERED' ? `${refill.medicationName} è stato consegnato con successo.`
               : `La richiesta di ${refill.medicationName} è stata annullata.`;
-            supabase.from('user_notifications').insert({
-              user_id: refill.patientId, title, message, type: 'refill', read: false,
-            }).then(() => {
-              supabase.functions.invoke('send-push', {
-                body: { userId: refill.patientId, title, body: message }
-              }).catch(() => {});
-            });
+            // Single Edge Function call: inserts DB notification + sends push (service-role, bypasses RLS)
+            supabase.functions.invoke('send-push', {
+              body: {
+                userId: refill.patientId,
+                title,
+                body: message,
+                notification: { title, message, type: 'refill' },
+              }
+            }).catch(() => {});
           }
         }
-        await get().fetchInitialData();
+        await get().fetchInitialData(true);
       },
       deleteRefillRequest: async (id) => {
+        // Optimistic update
+        set(state => ({ refillRequests: state.refillRequests.filter(r => r.id !== id) }));
         const { error } = await supabase.from('refill_requests').delete().eq('id', id);
         if (error) {
           console.error("Delete Refill Request Error:", error);
+          await get().fetchInitialData(true); // Revert via refetch
           return;
         }
-        await get().fetchInitialData();
+        await get().fetchInitialData(true);
       },
       addVital: async (vital) => {
         const { error } = await supabase.from('vitals').insert({ 
@@ -1136,7 +1145,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           console.error("Add Vital Error:", error);
           return;
         }
-        await get().fetchInitialData();
+        await get().fetchInitialData(true);
       },
       updateDoseStatus: async (doseId, status, patientId) => {
         const user = get().currentUser;
@@ -1148,24 +1157,38 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           updates.taken_by = user?.id;
           updates.taken_at = Date.now();
         }
-        
+
+        // Optimistic update so the UI responds instantly
+        set(state => ({
+          doses: state.doses.map(d => d.id === doseId ? { ...d, status, ...(status === DoseStatus.TAKEN ? { takenBy: user?.id, takenAt: Date.now() } : {}) } : d)
+        }));
+
         const { error } = await supabase.from('doses').update(updates).eq('id', doseId);
         if (!error) {
-           await get().fetchInitialData();
+           await get().fetchInitialData(true);
         } else {
+           // Revert optimistic update on error
+           set(state => ({ doses: state.doses.map(d => d.id === doseId ? { ...d, status: currentDose.status } : d) }));
            console.error("Dose confirmation failed:", error);
            throw error;
         }
       },
       undoDoseStatus: async (doseId) => {
+        const currentDose = get().doses.find(d => d.id === doseId);
+        // Optimistic update
+        set(state => ({
+          doses: state.doses.map(d => d.id === doseId ? { ...d, status: DoseStatus.SCHEDULED, takenBy: undefined, takenAt: undefined } : d)
+        }));
         const { error } = await supabase.from('doses').update({ 
           status: DoseStatus.SCHEDULED,
           taken_by: null,
           taken_at: null
         }).eq('id', doseId);
         if (!error) {
-           await get().fetchInitialData();
+           await get().fetchInitialData(true);
         } else {
+           // Revert
+           if (currentDose) set(state => ({ doses: state.doses.map(d => d.id === doseId ? currentDose : d) }));
            console.error("Dose undo failed:", error);
            throw error;
         }
