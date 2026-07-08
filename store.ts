@@ -129,6 +129,7 @@ interface PharmaviaState {
   unlinkPharmacy: () => Promise<{ success: boolean; error?: string }>;
   immediateDisconnect: () => Promise<{ success: boolean; error?: string }>;
   updateHubPatient: (userId: string, updates: { phone?: string; loyaltyCardNumber?: string }) => Promise<{ success: boolean; error?: string }>;
+  updateMyProfile: (updates: { phone?: string; deliveryAddress?: string; name?: string }) => Promise<{ success: boolean; error?: string }>;
 
   addOffer: (pharmacyId: string, title: string, desc: string, isPrivate: boolean, link?: string, imageUrl?: string) => Promise<void>;
   updateOffer: (id: string, updates: Partial<PharmacyOffer>) => Promise<void>;
@@ -431,7 +432,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             patientCode: p.patient_code, streak: p.streak, pharmacyId: p.pharmacy_id, 
             phone: p.phone, taxCode: p.tax_code, avatarUrl: p.avatar_url,
             showIntro: p.show_intro ?? true,
-            loyaltyCardNumber: p.loyalty_card_number
+            loyaltyCardNumber: p.loyalty_card_number,
+            deliveryAddress: p.delivery_address || undefined,
           })) || [];
 
           set({
@@ -1015,15 +1017,28 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           const med = get().medications.find(m => m.id === medicationId);
           
           // Check if a pending refill already exists for this medication
-          const { data: existing } = await supabase
-            .from('refill_requests')
-            .select('id')
-            .eq('patient_id', patientId)
-            .eq('medication_id', medicationId)
-            .eq('status', 'PENDING')
-            .maybeSingle();
-          
-          if (existing) return { success: false, error: "RICHIESTA GIÀ PENDENTE" };
+          const existingLocal = get().refillRequests.find(r =>
+            r.patientId === patientId && r.medicationId === medicationId && r.status === 'PENDING'
+          );
+          if (existingLocal) return { success: false, error: "RICHIESTA GIÀ PENDENTE" };
+
+          // Optimistic update — show immediately in UI
+          const tempId = 'temp-' + Date.now();
+          const newRefill = {
+            id: tempId,
+            patientId,
+            patientName: patient?.name || 'Utente',
+            pharmacyId,
+            medicationId,
+            medicationName: med?.name || 'Farmaco',
+            dosage: med?.dosage || '',
+            status: 'PENDING' as const,
+            fulfillmentType: fulfillmentType,
+            deliveryAddress: deliveryAddress || undefined,
+            deliveryNotes: deliveryNotes || undefined,
+            timestamp: Date.now(),
+          };
+          set(state => ({ refillRequests: [newRefill, ...state.refillRequests] }));
 
           const { error } = await supabase.from('refill_requests').insert({
             patient_id: patientId, 
@@ -1039,6 +1054,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           });
 
           if (error) {
+            // Revert optimistic update
+            set(state => ({ refillRequests: state.refillRequests.filter(r => r.id !== tempId) }));
             console.error("Supabase Insert Error:", error);
             return { success: false, error: error.message };
           }
@@ -1059,7 +1076,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             }).catch(() => {});
           }
 
-          await get().fetchInitialData();
+          await get().fetchInitialData(true);
           return { success: true };
         } catch (err) {
           console.error("Refill Request Error:", err);
@@ -1167,6 +1184,28 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
         const { error } = await supabase.from('doses').update(updates).eq('id', doseId);
         if (!error) {
+           // Auto-decrement remaining_doses when a dose is taken
+           if (status === DoseStatus.TAKEN) {
+             const med = get().medications.find(m => m.id === currentDose.medicationId);
+             if (med && med.remainingDoses > 0) {
+               const newRemaining = Math.max(0, med.remainingDoses - 1);
+               await supabase.from('medications')
+                 .update({ remaining_doses: newRemaining })
+                 .eq('id', med.id);
+               // Update local state optimistically
+               set(state => ({
+                 medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: newRemaining } : m)
+               }));
+               // Trigger low-stock notification client-side if below threshold
+               if (newRemaining < 5 && med.remainingDoses >= 5) {
+                 get().addNotification({
+                   title: 'Scorta Bassa',
+                   message: `Il farmaco ${med.name} sta per finire (${newRemaining} ${newRemaining === 1 ? 'dose rimasta' : 'dosi rimaste'}).`,
+                   type: 'system'
+                 });
+               }
+             }
+           }
            await get().fetchInitialData(true);
         } else {
            // Revert optimistic update on error
@@ -1679,16 +1718,49 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         await get().fetchInitialData(true);
         return { success: true };
       },
+
+      updateMyProfile: async (updates) => {
+        const user = get().currentUser;
+        if (!user) return { success: false, error: 'Utente non trovato' };
+
+        const dbUpdates: any = {};
+        if (updates.phone !== undefined) dbUpdates.phone = updates.phone || null;
+        if (updates.deliveryAddress !== undefined) dbUpdates.delivery_address = updates.deliveryAddress || null;
+        if (updates.name !== undefined) dbUpdates.name = updates.name || null;
+
+        const { error } = await supabase.from('profiles').update(dbUpdates).eq('id', user.id);
+        if (error) return { success: false, error: error.message };
+
+        // Optimistic local update for currentUser
+        set(state => ({
+          currentUser: state.currentUser ? {
+            ...state.currentUser,
+            ...('phone' in updates ? { phone: updates.phone } : {}),
+            ...('deliveryAddress' in updates ? { deliveryAddress: updates.deliveryAddress } : {}),
+            ...('name' in updates ? { name: updates.name || state.currentUser.name } : {}),
+          } : state.currentUser
+        }));
+
+        await get().fetchInitialData(true);
+        return { success: true };
+      },
       forgetAccount: (email) => set(prev => ({ savedAccounts: prev.savedAccounts.filter(a => a.email !== email) })),
 
       subscribeToPush: async () => {
         const user = get().currentUser;
-        if (!user || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+        if (!user) return;
+
+        // Always request OS-level notification permission first
+        // This enables in-app browser Notification() calls even without VAPID push
+        if (!('Notification' in window)) return;
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') return;
+
+        // For full background push (closed app), also register a push subscription
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
         const vapidKey = (import.meta as any).env?.VITE_VAPID_PUBLIC_KEY;
         if (!vapidKey) return;
         try {
-          const permission = await Notification.requestPermission();
-          if (permission !== 'granted') return;
           const reg = await navigator.serviceWorker.ready;
           let sub = await reg.pushManager.getSubscription();
           if (!sub) {

@@ -149,8 +149,40 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
               </div>
               <div className="grid grid-cols-1 gap-5">
                 <div className="space-y-2">
-                   <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/50 px-1">Dosaggio</label>
-                   <input type="text" value={formData.dosage} onChange={e => setFormData({...formData, dosage: e.target.value})} placeholder="Es: 1 compressa" className={`w-full p-5 rounded-md border-2 font-bold text-sm outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`} />
+                   <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/50 px-1">Dosaggio per Assunzione</label>
+                   <div className="flex gap-3">
+                     <input
+                       type="number"
+                       min="0.25"
+                       step="0.25"
+                       value={formData.dosage.replace(/[^0-9.]/g, '') || ''}
+                       onChange={e => {
+                         const num = e.target.value;
+                         const unit = formData.dosage.replace(/[0-9.]+\s*/, '').trim() || 'compressa';
+                         setFormData({ ...formData, dosage: num ? `${num} ${unit}` : '' });
+                       }}
+                       placeholder="1"
+                       className={`w-24 p-5 rounded-md border-2 font-black text-xl text-center outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
+                     />
+                     <select
+                       value={formData.dosage.replace(/[0-9.]+\s*/, '').trim() || 'compressa'}
+                       onChange={e => {
+                         const num = formData.dosage.replace(/[^0-9.]/g, '') || '1';
+                         setFormData({ ...formData, dosage: `${num} ${e.target.value}` });
+                       }}
+                       className={`flex-1 p-5 rounded-md border-2 font-bold text-sm outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
+                     >
+                       <option value="compressa">Compressa / Pillola</option>
+                       <option value="capsule">Capsule</option>
+                       <option value="gocce">Gocce</option>
+                       <option value="ml">ml</option>
+                       <option value="mg">mg</option>
+                       <option value="UI">UI (Unità Internazionali)</option>
+                       <option value="bustine">Bustine</option>
+                       <option value="cerotto">Cerotto</option>
+                       <option value="spray">Spray</option>
+                     </select>
+                   </div>
                 </div>
                 <div className="space-y-2">
                   <div className="flex justify-between items-center px-1">

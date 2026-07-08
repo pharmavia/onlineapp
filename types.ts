@@ -16,6 +16,7 @@ export interface UserProfile {
   avatarUrl?: string;
   showIntro?: boolean;
   loyaltyCardNumber?: string;
+  deliveryAddress?: string;
 }
 
 export enum UserRole {

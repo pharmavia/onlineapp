@@ -1154,13 +1154,28 @@ const PharmacyDashboard: React.FC = () => {
                      </div>
                      <button
                        onClick={async () => {
+                         if (!('Notification' in window)) {
+                           setToast('Il tuo browser non supporta le notifiche.', 'error');
+                           return;
+                         }
                          const { subscribeToPush } = usePharmaviaStore.getState();
                          await subscribeToPush();
-                         setToast('Notifiche abilitate su questo dispositivo!', 'success');
+                         if (Notification.permission === 'granted') {
+                           setToast('Notifiche abilitate su questo dispositivo!', 'success');
+                         } else if (Notification.permission === 'denied') {
+                           setToast('Notifiche bloccate. Abilitale nelle impostazioni del browser.', 'error');
+                         } else {
+                           setToast('Autorizzazione notifiche richiesta.', 'info');
+                         }
                        }}
-                       className="px-5 py-3 bg-blue-600 text-white rounded-xl font-bold text-[11px] uppercase tracking-wider shadow-lg shadow-blue-600/20 flex items-center space-x-2 hover:bg-blue-700 active:scale-95 transition-all"
+                       className={`px-5 py-3 rounded-xl font-bold text-[11px] uppercase tracking-wider shadow-lg flex items-center space-x-2 hover:opacity-90 active:scale-95 transition-all ${
+                         typeof Notification !== 'undefined' && Notification.permission === 'granted'
+                           ? 'bg-emerald-600 text-white shadow-emerald-600/20'
+                           : 'bg-blue-600 text-white shadow-blue-600/20'
+                       }`}
                      >
-                       <BellRing size={14} /><span>Abilita</span>
+                       <BellRing size={14} />
+                       <span>{typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'Attive ✓' : 'Abilita'}</span>
                      </button>
                    </div>
                    <div className={`p-3 rounded-xl ${settings.isDarkMode ? 'bg-slate-800/30' : 'bg-slate-50'}`}>

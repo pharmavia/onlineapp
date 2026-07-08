@@ -18,7 +18,7 @@ const Profile: React.FC = () => {
     generatePatientCode, requests, pharmacies, requestHubDisconnection,
     connections, hubRequests, updateAvatar, deleteConnection, updateConnection,
     sendConnectionRequest, toggleTheme, isInitialDataLoading, deleteAccount, setToast,
-    updateShowIntro, sendSOS, immediateDisconnect
+    updateShowIntro, sendSOS, immediateDisconnect, updateMyProfile
   } = usePharmaviaStore();
 
   const handleSOS = () => {
@@ -36,6 +36,10 @@ const Profile: React.FC = () => {
   const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
   const [managingCaregiverId, setManagingCaregiverId] = useState<string | null>(null);
+  // Self-edit personal data
+  const [editingPersonalData, setEditingPersonalData] = useState(false);
+  const [personalDataForm, setPersonalDataForm] = useState({ phone: '', deliveryAddress: '' });
+  const [isSavingPersonalData, setIsSavingPersonalData] = useState(false);
 
   const handleDeleteAccount = async () => {
     setIsDeleting(true);
@@ -432,6 +436,60 @@ const Profile: React.FC = () => {
              <ShieldAlert size={18} />
              <span>Tieni premuto 2s per SOS</span>
            </button>
+        </section>
+      )}
+
+      {isPatient && (
+        <section className={`rounded-2xl border overflow-hidden ${rowBg} shadow-xl`}>
+          <button
+            onClick={() => {
+              setPersonalDataForm({ phone: currentUser?.phone || '', deliveryAddress: currentUser?.deliveryAddress || '' });
+              setEditingPersonalData(v => !v);
+            }}
+            className={`w-full px-6 py-4 flex items-center justify-between border-b ${settings.isDarkMode ? 'border-emerald-950 bg-emerald-950/10' : 'border-slate-100 bg-slate-50'}`}
+          >
+            <h4 className={`text-[10px] font-black uppercase tracking-[0.2em] opacity-60 ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Dati Personali & Consegna</h4>
+            <ChevronRight size={14} className={`transition-transform ${editingPersonalData ? 'rotate-90' : ''} opacity-40`} />
+          </button>
+          {editingPersonalData && (
+            <div className="p-5 space-y-4 animate-in slide-in-from-top duration-200">
+              <div className="space-y-1.5">
+                <label className={`text-[10px] font-black uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Telefono</label>
+                <input
+                  type="tel"
+                  placeholder="+39 xxx xxx xxxx"
+                  value={personalDataForm.phone}
+                  onChange={e => setPersonalDataForm(f => ({ ...f, phone: e.target.value }))}
+                  className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className={`text-[10px] font-black uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Indirizzo di Consegna Predefinito</label>
+                <input
+                  type="text"
+                  placeholder="Via, Numero, Città, CAP"
+                  value={personalDataForm.deliveryAddress}
+                  onChange={e => setPersonalDataForm(f => ({ ...f, deliveryAddress: e.target.value }))}
+                  className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                />
+                <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Utilizzato automaticamente nelle richieste di consegna a domicilio</p>
+              </div>
+              <button
+                onClick={async () => {
+                  setIsSavingPersonalData(true);
+                  const res = await updateMyProfile(personalDataForm);
+                  setIsSavingPersonalData(false);
+                  if (res.success) { setEditingPersonalData(false); setToast('Dati aggiornati', 'success'); }
+                  else setToast(res.error || 'Errore', 'error');
+                }}
+                disabled={isSavingPersonalData}
+                className="w-full py-3 bg-emerald-500 text-white rounded-xl font-black text-[11px] uppercase tracking-wider flex items-center justify-center space-x-2 disabled:opacity-50 active:scale-95 transition-all"
+              >
+                {isSavingPersonalData ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                <span>Salva</span>
+              </button>
+            </div>
+          )}
         </section>
       )}
 

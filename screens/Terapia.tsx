@@ -126,7 +126,12 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
         setShowFulfillmentSheet(false);
         setTimeout(() => setShowSuccessToast(false), 3000);
       } else {
-        setToast("Errore durante la prenotazione: " + (res.error || "Riprova più tardi."), "error");
+        // Close the sheet first so the error toast is visible at the bottom
+        setShowFulfillmentSheet(false);
+        setConfirmRefillId(null);
+        setTimeout(() => {
+          setToast("Errore: " + (res.error || "Riprova più tardi."), "error");
+        }, 100);
       }
     } catch (err) {
       console.error("Refill Request System Error", err);
@@ -140,7 +145,8 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
     if (myPharmacyData?.supportsDelivery) {
       setPendingRefillMedId(medicationId);
       setChosenFulfillment('PICKUP');
-      setDeliveryAddr('');
+      // Pre-fill delivery address from patient profile
+      setDeliveryAddr(patientProfile?.deliveryAddress || currentUser?.deliveryAddress || '');
       setShowFulfillmentSheet(true);
     } else {
       setConfirmRefillId(medicationId);
