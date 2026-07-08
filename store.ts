@@ -301,7 +301,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                 }));
               }
             }
-            get().fetchInitialData();
+            // Force-refresh so medications, doses and profiles for the new patient are loaded
+            get().fetchInitialData(true);
           })
           .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'connections' }, (payload) => {
             const row = payload.old as any;
@@ -874,6 +875,13 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           };
 
           set({ onboarded: true, currentUser: userObj, showIntro: userObj.showIntro });
+          // Persist account for quick re-login (email displayed in login screen)
+          set(state => ({
+            savedAccounts: [
+              { email: userObj.email, name: userObj.name },
+              ...state.savedAccounts.filter(a => a.email !== userObj.email)
+            ].slice(0, 5) // keep last 5
+          }));
           await get().fetchInitialData();
           return { success: true, role: userObj.role, mustChangePassword: userObj.registrationStatus === 'provisioned' };
         } catch (err) {

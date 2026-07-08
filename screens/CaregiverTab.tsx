@@ -1,6 +1,6 @@
 
-import React from 'react';
-import { ShieldCheck, Plus, ChevronRight, Activity, Flame, Heart, AlertTriangle, CheckCircle2, Loader2, ArrowLeft, Users, Clock } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { ShieldCheck, ChevronRight, Activity, Flame, Users, Clock, RefreshCw } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { DoseStatus } from '../types';
 import { format } from 'date-fns';
@@ -10,26 +10,37 @@ interface CaregiverTabProps {
 }
 
 const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
-  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser } = usePharmaviaStore();
+  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser, fetchInitialData, isInitialDataLoading } = usePharmaviaStore();
   const todayStr = format(new Date(), 'yyyy-MM-dd');
 
-  // Only show connections where this user is the caregiver (not the patient)
-  const myConnections = connections.filter(c => c.caregiverId === currentUser?.id);
+  // Force-refresh every time this view is shown so a connection approved while the
+  // app was open (and the background fetch was throttled) is always visible.
+  useEffect(() => {
+    fetchInitialData(true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Use String() coercion to guard against UUID type mismatches
+  const myConnections = connections.filter(c => String(c.caregiverId) === String(currentUser?.id));
 
   const textColor = settings.isDarkMode ? 'text-white' : 'text-slate-900';
   const cardBg = settings.isDarkMode ? 'bg-[#02140d]/60' : 'bg-white shadow-sm';
   const borderColor = settings.isDarkMode ? 'border-emerald-900/10' : 'border-slate-100';
 
   return (
-    <div className="space-y-10 pb-24 animate-in fade-in duration-500 px-1">
+    <div className="space-y-6 pb-24 animate-in fade-in duration-500 px-1">
       <header className="flex justify-between items-end">
         <div>
           <h1 className={`text-4xl font-black tracking-tighter ${textColor}`}>Caregiver Hub</h1>
           <p className="text-[10px] font-black uppercase text-emerald-500 tracking-[0.3em] mt-2">Network Assistiti</p>
         </div>
-        <div className="p-4 bg-emerald-500/10 text-emerald-500 rounded-2xl border border-emerald-500/20">
-          <ShieldCheck size={24} />
-        </div>
+        <button
+          onClick={() => fetchInitialData(true)}
+          disabled={isInitialDataLoading}
+          className="p-4 bg-emerald-500/10 text-emerald-500 rounded-2xl border border-emerald-500/20 active:scale-90 transition-all disabled:opacity-40"
+          title="Aggiorna"
+        >
+          <RefreshCw size={22} className={isInitialDataLoading ? 'animate-spin' : ''} />
+        </button>
       </header>
 
       {sentRequests.length > 0 && (

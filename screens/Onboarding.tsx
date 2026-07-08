@@ -204,6 +204,41 @@ const Onboarding: React.FC = () => {
             {error && <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-md text-red-500 font-bold text-center uppercase text-[10px]">{error}</div>}
             {success && <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-md text-emerald-500 font-bold text-center uppercase text-[10px]">{success}</div>}
 
+            {/* Saved accounts quick-select (only on login screen) */}
+            {isLogin && mode !== 'admin' && savedAccounts.length > 0 && !email && (
+              <div className="space-y-2">
+                <p className={`text-[9px] font-black uppercase tracking-widest opacity-40 px-1 ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Account salvati</p>
+                {savedAccounts.map(acc => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    onClick={() => handleRecentAccountClick(acc)}
+                    className={`w-full flex items-center justify-between p-4 rounded-xl border text-left transition-all active:scale-95 ${settings.isDarkMode ? 'bg-emerald-950/30 border-emerald-900/20' : 'bg-white border-slate-200 shadow-sm'}`}
+                  >
+                    <div className="flex items-center space-x-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center font-black text-sm shrink-0">
+                        {acc.name?.charAt(0)?.toUpperCase() || '?'}
+                      </div>
+                      <div>
+                        <p className={`font-bold text-sm leading-none ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{acc.name}</p>
+                        <p className={`text-[10px] mt-0.5 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>{acc.email}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <ChevronRight size={16} className="text-emerald-500" />
+                      <button
+                        type="button"
+                        onClick={e => { e.stopPropagation(); forgetAccount(acc.email); }}
+                        className="p-1.5 text-slate-300 hover:text-rose-400 transition-colors"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="space-y-4">
               {mode === 'admin' && (
                 <div className="p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-md mb-4">
@@ -211,42 +246,93 @@ const Onboarding: React.FC = () => {
                 </div>
               )}
               
-              {!isLogin && mode !== 'admin' && <input placeholder="Nome Completo" value={name} onChange={e => setName(e.target.value)} className={inputClass} />}
+              {!isLogin && mode !== 'admin' && (
+                <input
+                  placeholder="Nome Completo"
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  autoComplete="name"
+                  className={inputClass}
+                />
+              )}
               <div className="relative">
                  <Mail size={20} className="absolute left-5 top-6 opacity-30" />
-                 <input type="email" placeholder="Email" value={mode === 'admin' ? adminEmail : email} onChange={e => mode === 'admin' ? setAdminEmail(e.target.value) : setEmail(e.target.value)} className={inputClass} />
+                 <input
+                   type="email"
+                   placeholder="Email"
+                   value={mode === 'admin' ? adminEmail : email}
+                   onChange={e => mode === 'admin' ? setAdminEmail(e.target.value) : setEmail(e.target.value)}
+                   autoComplete="email"
+                   inputMode="email"
+                   className={inputClass}
+                 />
               </div>
               
               {!isLogin && role === UserRole.CAREGIVER && mode !== 'admin' && (
                 <div className="relative">
                    <Key size={20} className="absolute left-5 top-6 opacity-30" />
-                   <input placeholder="Codice Accoppiamento (PV-XXX) *" value={pairingCode} onChange={e => setPairingCode(e.target.value.toUpperCase())} className={inputClass} />
+                   <input
+                     placeholder="Codice Accoppiamento (PV-XXX) *"
+                     value={pairingCode}
+                     onChange={e => setPairingCode(e.target.value.toUpperCase())}
+                     autoCapitalize="characters"
+                     autoComplete="off"
+                     className={inputClass}
+                   />
                 </div>
               )}
 
-               {!isLogin && mode !== 'admin' && (
+              {!isLogin && mode !== 'admin' && (
                 <div className="relative">
                    <BadgeCheck size={20} className="absolute left-5 top-6 opacity-30 text-emerald-500" />
-                   <input placeholder="Numero Carta Fedeltà (Opzionale)" value={loyaltyCardNumber} onChange={e => setLoyaltyCardNumber(e.target.value)} className={inputClass} />
+                   <input
+                     placeholder="Numero Carta Fedeltà (Opzionale)"
+                     value={loyaltyCardNumber}
+                     onChange={e => setLoyaltyCardNumber(e.target.value)}
+                     autoComplete="off"
+                     className={inputClass}
+                   />
                 </div>
               )}
 
               <div className="relative">
                  <Lock size={20} className="absolute left-5 top-6 opacity-30" />
-                 <input type="password" placeholder="Password" value={mode === 'admin' ? adminPassword : password} onChange={e => mode === 'admin' ? setAdminPassword(e.target.value) : setPassword(e.target.value)} className={inputClass} />
+                 <input
+                   type="password"
+                   placeholder="Password"
+                   value={mode === 'admin' ? adminPassword : password}
+                   onChange={e => mode === 'admin' ? setAdminPassword(e.target.value) : setPassword(e.target.value)}
+                   autoComplete={isLogin ? 'current-password' : 'new-password'}
+                   className={inputClass}
+                 />
               </div>
 
               {mode === 'admin' && (
                 <div className="relative">
                    <ShieldCheck size={20} className="absolute left-5 top-6 opacity-30" />
-                   <input type="password" placeholder="Security PIN" value={adminPin} onChange={e => setAdminPin(e.target.value)} className={inputClass} />
+                   <input
+                     type="password"
+                     placeholder="Security PIN"
+                     value={adminPin}
+                     onChange={e => setAdminPin(e.target.value)}
+                     autoComplete="one-time-code"
+                     inputMode="numeric"
+                     className={inputClass}
+                   />
                 </div>
               )}
 
               {!isLogin && mode !== 'admin' && (
                 <div className="relative">
                    <Lock size={20} className="absolute left-5 top-6 opacity-30" />
-                   <input type="password" placeholder="Conferma Password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className={inputClass} />
+                   <input
+                     type="password"
+                     placeholder="Conferma Password"
+                     value={confirmPassword}
+                     onChange={e => setConfirmPassword(e.target.value)}
+                     autoComplete="new-password"
+                     className={inputClass}
+                   />
                 </div>
               )}
 
@@ -257,7 +343,7 @@ const Onboarding: React.FC = () => {
                     id="privacy-consent"
                     checked={consentAccepted}
                     onChange={(e) => setConsentAccepted(e.target.checked)}
-                    className="mt-1 h-4 w-4 rounded border-emerald-500 text-emerald-500 focus:ring-emerald-500"
+                    className="mt-1 h-5 w-5 rounded border-emerald-500 text-emerald-500 focus:ring-emerald-500"
                   />
                   <label htmlFor="privacy-consent" className={`text-[10px] font-bold leading-relaxed ${settings.isDarkMode ? 'text-white/60' : 'text-slate-500'}`}>
                     Ho letto e accetto l'<button type="button" onClick={() => (window as any).navigateTo('legal', 'privacy')} className="text-emerald-500 underline underline-offset-2">Informativa sulla Privacy</button> (Art. 9 GDPR) e i <button type="button" onClick={() => (window as any).navigateTo('legal', 'terms')} className="text-emerald-500 underline underline-offset-2">Termini di Servizio</button>.
