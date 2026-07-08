@@ -524,11 +524,11 @@ const App: React.FC = () => {
           .finally(() => {
             clearTimeout(failsafe);
             setIsSyncing(false);
-            // Auto-register patients for background push notifications
-            const role = usePharmaviaStore.getState().currentUser?.role;
-            if (role === UserRole.BASE_PATIENT || role === UserRole.HUB_PATIENT) {
-              usePharmaviaStore.getState().subscribeToPush();
-            }
+            // Register push subscription for ALL authenticated users so they
+            // receive background push notifications even when the app is closed.
+            // Patients need push for hub/caregiver events; caregivers need it
+            // for missed-dose alerts and request approvals.
+            usePharmaviaStore.getState().subscribeToPush();
           });
         return () => { cleanup && cleanup(); clearTimeout(failsafe); };
       }

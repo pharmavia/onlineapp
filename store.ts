@@ -693,6 +693,47 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
         if (missedDoseIds.length > 0) {
           await supabase.from('doses').update({ status: 'MISSED' }).in('id', missedDoseIds);
+
+          // Send background push to caregivers for each patient that just had doses missed.
+          // Only fires when the PATIENT's own device detects the transition
+          // (user.id === dose.patientId) to avoid duplicate pushes from multiple devices.
+          const currentUserId = get().currentUser?.id;
+          const allConnections = get().connections;
+          const currentDosesNow = get().doses;
+
+          // Group newly-missed doses by patient
+          const missedByPatient = new Map<string, string[]>();
+          for (const dId of missedDoseIds) {
+            const dose = currentDosesNow.find(d => d.id === dId);
+            if (!dose || dose.patientId !== currentUserId) continue; // only from patient's own device
+            const existing = missedByPatient.get(dose.patientId) ?? [];
+            existing.push(dose.medicationName);
+            missedByPatient.set(dose.patientId, existing);
+          }
+
+          for (const [patientId, medNames] of missedByPatient.entries()) {
+            const caregiverConns = allConnections.filter(
+              c => c.patientId === patientId && c.permissions.view
+            );
+            const uniqueMeds = [...new Set(medNames)].join(', ');
+            const patientConn = allConnections.find(c => c.patientId === patientId);
+            const patientName = patientConn?.patientName ?? 'Il paziente';
+
+            for (const conn of caregiverConns) {
+              supabase.functions.invoke('send-push', {
+                body: {
+                  userId: conn.caregiverId,
+                  title: `⚠️ Dose Saltata — ${patientName}`,
+                  body: `${patientName} non ha preso: ${uniqueMeds}`,
+                  notification: {
+                    title: `⚠️ Dose Saltata`,
+                    message: `${patientName} non ha preso ${medNames.length} dose/i: ${uniqueMeds}. Verifica nel Caregiver Hub.`,
+                    type: 'system',
+                  },
+                }
+              }).catch(() => {});
+            }
+          }
         }
 
         if (dosesToInsert.length > 0) {

@@ -3,11 +3,30 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   Users, ShoppingBag, Heart, ExternalLink, Clock, MapPin, FileText, Download,
   Star, Zap, Map as MapIcon, List, Navigation, LocateFixed, Search, Loader2, Check,
-  Plus, Minus, Maximize2, Minimize2, Navigation2, X
+  Plus, Minus, Maximize2, Minimize2, Navigation2, X, Phone
 } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { UserRole } from '../types';
 import { format } from 'date-fns';
+
+// ── Opening-hours popup formatter ─────────────────────────────────────────────
+// The DB stores opening_hours as a JSON string like:
+// {"lun":{"open":true,"from":"08:30","to":"12:30","from2":"15:30","to2":"19:30"},...}
+// This converts it to readable lines for the Leaflet popup.
+function formatHoursForPopup(raw?: string | null): string {
+  if (!raw) return '';
+  try {
+    const h = JSON.parse(raw) as Record<string, { open: boolean; from: string; to: string; from2?: string; to2?: string }>;
+    const labels: Record<string, string> = { lun:'Lun', mar:'Mar', mer:'Mer', gio:'Gio', ven:'Ven', sab:'Sab', dom:'Dom' };
+    return Object.entries(h).map(([k, v]) => {
+      const name = labels[k] ?? k;
+      if (!v?.open) return `<span style="opacity:.45">${name}: Chiuso</span>`;
+      const s1 = `${v.from}–${v.to}`;
+      const s2 = v.from2 ? ` &nbsp;/&nbsp; ${v.from2}–${v.to2}` : '';
+      return `<span><b>${name}</b>: ${s1}${s2}</span>`;
+    }).join('<br>');
+  } catch { return ''; }
+}
 
 const Bacheca: React.FC = () => {
   const { 
@@ -180,41 +199,35 @@ const Bacheca: React.FC = () => {
       });
 
       const popupContent = `
-        <div class="p-4 min-w-[240px] space-y-3 font-sans">
-          <div class="flex items-center justify-between gap-4">
-            <h4 class="font-display font-extrabold text-brand-dark text-base leading-tight">${p.name}</h4>
-            ${isMyHub ? '<span class="px-2 py-0.5 bg-brand-primary/10 text-brand-primary text-[8px] font-bold uppercase rounded-full shrink-0">Il tuo Hub</span>' : ''}
+        <div style="font-family:sans-serif;min-width:240px;max-width:300px;padding:16px;line-height:1.5">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+            <strong style="font-size:15px;color:#0f172a;line-height:1.2">${p.name}</strong>
+            ${isMyHub ? '<span style="background:#d1fae5;color:#059669;font-size:9px;font-weight:700;text-transform:uppercase;padding:2px 8px;border-radius:999px;white-space:nowrap">Il tuo Hub</span>' : ''}
           </div>
-          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-tight flex items-center gap-1.5">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-brand-primary"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          <p style="font-size:11px;color:#64748b;font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;display:flex;align-items:flex-start;gap:5px">
+            <svg style="flex-shrink:0;margin-top:1px" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
             ${p.address}
           </p>
-          <div class="grid grid-cols-1 gap-2 pt-2 border-t border-slate-100">
-            ${p.openingHours ? `
-              <div class="flex items-center gap-2 text-[10px] font-bold text-slate-600">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-brand-primary"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span>${p.openingHours}</span>
-              </div>
-            ` : ''}
-            ${p.phone ? `
-              <div class="flex items-center gap-2 text-[10px] font-bold text-slate-600">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-brand-primary"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-                <span>${p.phone}</span>
-              </div>
-            ` : ''}
-            ${p.website ? `
-              <div class="flex items-center gap-2 text-[10px] font-bold text-slate-600">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-brand-primary"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                <a href="${p.website.startsWith('http') ? p.website : 'https://' + p.website}" target="_blank" class="text-brand-primary hover:underline">${p.website.replace(/^https?:\/\//, '')}</a>
-              </div>
-            ` : ''}
-          </div>
-          <div class="pt-3">
-            <a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.address)}" target="_blank" class="w-full py-3 bg-brand-primary text-white rounded-xl font-bold text-[10px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-brand-primary/20 hover:bg-brand-primary/90 active:scale-95 transition-all no-underline">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M9 18l6-6-6-6"/></svg>
-              <span>Ottieni Indicazioni</span>
-            </a>
-          </div>
+          ${formatHoursForPopup(p.openingHours) ? `
+          <div style="font-size:11px;color:#475569;border-top:1px solid #f1f5f9;padding-top:10px;margin-bottom:10px;display:flex;align-items:flex-start;gap:6px">
+            <svg style="flex-shrink:0;margin-top:2px" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <div style="line-height:1.6">${formatHoursForPopup(p.openingHours)}</div>
+          </div>` : ''}
+          ${p.phone ? `
+          <a href="tel:${p.phone}" style="font-size:11px;color:#10b981;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:6px;margin-bottom:6px">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+            ${p.phone}
+          </a>` : ''}
+          ${p.website ? `
+          <a href="${p.website.startsWith('http') ? p.website : 'https://' + p.website}" target="_blank" style="font-size:11px;color:#10b981;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:6px;margin-bottom:10px">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            ${p.website.replace(/^https?:\/\//, '')}
+          </a>` : ''}
+          <a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.address)}" target="_blank"
+            style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px;background:#10b981;color:#fff;border-radius:10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;text-decoration:none;margin-top:6px">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M9 18l6-6-6-6"/></svg>
+            Ottieni Indicazioni
+          </a>
         </div>
       `;
 
@@ -444,7 +457,11 @@ const Bacheca: React.FC = () => {
       {/* Map Modal Overlay */}
       {showMapModal && (
         <div className="fixed inset-0 z-[2000] bg-slate-950/90 backdrop-blur-xl animate-in fade-in duration-300 flex flex-col">
-          <div className="p-6 flex justify-between items-center relative z-10">
+          {/* Header — respects device safe-area so it never overlaps the status bar */}
+          <div
+            className="px-6 pb-4 flex justify-between items-center relative z-10 shrink-0"
+            style={{ paddingTop: 'calc(env(safe-area-inset-top, 16px) + 16px)' }}
+          >
             <div>
               <h2 className="text-white text-2xl font-black tracking-tight">Mappa Hub</h2>
               <p className="text-[10px] font-black uppercase text-emerald-500 tracking-widest mt-1">Network Pharmavia</p>
@@ -457,76 +474,63 @@ const Bacheca: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex-1 relative mx-4 mb-8 rounded-[3rem] overflow-hidden border-2 border-white/10 shadow-2xl">
+          {/* Search bar — OUTSIDE overflow-hidden so dropdown + touch events work correctly */}
+          <div className="px-6 pb-3 relative z-[1001] shrink-0">
+            <div className="relative">
+              <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
+                <Search className="text-emerald-500" size={16} />
+              </div>
+              <input 
+                placeholder="Cerca Hub sulla mappa..." 
+                value={mapSearchTerm}
+                onFocus={() => setShowSuggestions(true)}
+                onChange={e => {
+                  setMapSearchTerm(e.target.value);
+                  setShowSuggestions(true);
+                }}
+                className="w-full py-4 pl-12 pr-10 bg-white/95 backdrop-blur-xl border border-slate-200 rounded-2xl text-[12px] font-bold text-slate-900 outline-none focus:border-emerald-500 shadow-2xl transition-all"
+              />
+              {mapSearchTerm && (
+                <button 
+                  onClick={() => { setMapSearchTerm(''); setShowSuggestions(false); }}
+                  className="absolute inset-y-0 right-4 flex items-center text-slate-400 hover:text-rose-500 transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              )}
+              {showSuggestions && mapSuggestions.length > 0 && (
+                <div className="absolute top-full left-0 right-0 mt-2 bg-white/98 backdrop-blur-2xl border border-slate-100 rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+                  {mapSuggestions.map(p => (
+                    <button
+                      key={p.id}
+                      onClick={() => handleFindOnMap(p.id)}
+                      className="w-full p-4 text-left hover:bg-emerald-500/5 transition-colors flex items-center gap-3 border-b border-slate-50 last:border-none"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                        <MapPin size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-black text-slate-900 truncate">{p.name}</p>
+                        <p className="text-[10px] font-bold text-slate-400 truncate uppercase tracking-tight mt-0.5">{p.address}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Map container — overflow-hidden only applies to map tiles, NOT the search bar */}
+          <div className="flex-1 relative mx-4 mb-6 rounded-[2rem] overflow-hidden border-2 border-white/10 shadow-2xl min-h-0">
             <div id="bacheca-map-modal" className="h-full w-full z-0" />
             
-            {/* Map Search Overlay */}
-            <div className="absolute top-6 left-6 right-6 z-[1001]">
-              <div className="relative group">
-                <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-                  <Search className="text-emerald-500" size={16} />
-                </div>
-                <input 
-                  placeholder="Cerca Hub sulla mappa..." 
-                  value={mapSearchTerm}
-                  onFocus={() => setShowSuggestions(true)}
-                  onChange={e => {
-                    setMapSearchTerm(e.target.value);
-                    setShowSuggestions(true);
-                  }}
-                  className="w-full py-4 pl-12 pr-4 bg-white/95 backdrop-blur-xl border border-slate-200 rounded-2xl text-[11px] font-bold text-slate-900 outline-none focus:border-emerald-500 shadow-2xl transition-all"
-                />
-                {mapSearchTerm && (
-                  <button 
-                    onClick={() => {
-                      setMapSearchTerm('');
-                      setShowSuggestions(false);
-                    }}
-                    className="absolute inset-y-0 right-4 flex items-center text-slate-400 hover:text-rose-500 transition-colors"
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-
-                {showSuggestions && mapSuggestions.length > 0 && (
-                  <div className="absolute top-full left-0 right-0 mt-3 bg-white/98 backdrop-blur-2xl border border-slate-100 rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
-                    {mapSuggestions.map(p => (
-                      <button
-                        key={p.id}
-                        onClick={() => handleFindOnMap(p.id)}
-                        className="w-full p-5 text-left hover:bg-emerald-500/5 transition-colors flex items-center gap-4 border-b border-slate-50 last:border-none group"
-                      >
-                        <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0 group-hover:bg-emerald-500 group-hover:text-white transition-all">
-                          <MapPin size={16} />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-black text-slate-900 truncate">{p.name}</p>
-                          <p className="text-[9px] font-bold text-slate-400 truncate uppercase tracking-tight mt-0.5">{p.address}</p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
             {/* Map Controls */}
             <div className="absolute bottom-6 right-6 z-[1001] flex flex-col space-y-3">
-              <button 
-                onClick={() => mapRef.current?.zoomIn()} 
-                className="p-4 bg-white text-slate-900 rounded-2xl shadow-2xl active:scale-90 transition-all"
-              >
-                <Plus size={20} strokeWidth={2.5}/>
-              </button>
-              <button 
-                onClick={() => mapRef.current?.zoomOut()} 
-                className="p-4 bg-white text-slate-900 rounded-2xl shadow-2xl active:scale-90 transition-all"
-              >
-                <Minus size={20} strokeWidth={2.5}/>
-              </button>
+              <button onClick={() => mapRef.current?.zoomIn()} className="p-4 bg-white text-slate-900 rounded-2xl shadow-2xl active:scale-90 transition-all"><Plus size={20} strokeWidth={2.5}/></button>
+              <button onClick={() => mapRef.current?.zoomOut()} className="p-4 bg-white text-slate-900 rounded-2xl shadow-2xl active:scale-90 transition-all"><Minus size={20} strokeWidth={2.5}/></button>
               <button 
                 onClick={() => {
-                  if(navigator.geolocation) {
+                  if (navigator.geolocation) {
                     navigator.geolocation.getCurrentPosition(pos => {
                       const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
                       setUserCoords(coords);
