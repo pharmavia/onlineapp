@@ -262,10 +262,32 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'refill_requests' }, () => get().fetchInitialData())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'medications' }, () => get().fetchInitialData())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacies' }, () => get().fetchInitialData())
-          // Only re-fetch notifications on INSERT (new notification arrived).
-          // DELETE events (from clearNotifications) must NOT trigger a re-fetch
-          // because that races with the DELETE and re-populates the cleared list.
-          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'user_notifications' }, () => get().fetchNotifications(0))
+          // Real-time: new notification inserted — add it to state immediately and show
+          // an in-app toast so the user sees it without having to open the bell or
+          // reload the app. Also re-fetch to ensure full consistency.
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'user_notifications' }, (payload) => {
+            const newRow = payload.new as any;
+            const currentUser = get().currentUser;
+            if (currentUser && newRow?.user_id === currentUser.id) {
+              const notif = {
+                id: newRow.id,
+                title: newRow.title || '',
+                message: newRow.message || '',
+                type: (newRow.type || 'system') as AppNotification['type'],
+                read: false,
+                timestamp: newRow.created_at ? new Date(newRow.created_at).getTime() : Date.now()
+              };
+              // Prepend immediately so the bell badge updates at once
+              set(state => ({
+                notifications: [notif, ...state.notifications.filter(n => n.id !== notif.id)]
+              }));
+              // Show in-app toast so the user sees the notification even while the
+              // app is open and the notification centre is not visible.
+              get().setToast(`${notif.title}: ${notif.message}`, 'info');
+            }
+            // Background fetch keeps the list in sync with the DB
+            get().fetchNotifications(0);
+          })
           .subscribe();
         return () => { 
           supabase.removeChannel(channel); 

@@ -25,11 +25,11 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
     currentUser, activePatientId, setActivePatient, 
     getDosesForDate, updateDoseStatus, 
     registeredUsers, settings, medications, requests, vitals, doses, connections,
-    setActiveVitalType, dismissedDoseAlerts, notifications, updateSettings, setToast
+    setActiveVitalType, dismissedDoseAlerts, notifications, setToast
   } = usePharmaviaStore();
 
-  const isListView = settings.isListView;
-  const toggleView = () => updateSettings({ isListView: !isListView });
+  const [isListView, setIsListView] = useState(true);
+  const toggleView = () => setIsListView(v => !v);
 
   const lang = settings.language === 'EN' ? 'EN' : 'IT';
   const g = GLOSSARY[lang];

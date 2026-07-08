@@ -11,7 +11,7 @@ import { format } from 'date-fns';
 
 const Bacheca: React.FC = () => {
   const { 
-    currentUser, settings, offers, pharmacies, updateSettings
+    currentUser, settings, offers, pharmacies
   } = usePharmaviaStore();
   
   const [searchTerm, setSearchTerm] = useState('');
@@ -23,8 +23,8 @@ const Bacheca: React.FC = () => {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [currentZoom, setCurrentZoom] = useState(12);
 
-  const isListView = settings.isListView;
-  const toggleView = () => updateSettings({ isListView: !isListView });
+  const [isListView, setIsListView] = useState(true);
+  const toggleView = () => setIsListView(v => !v);
   
   const mapRef = useRef<any>(null);
   const markersLayerRef = useRef<any>(null);

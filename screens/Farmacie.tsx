@@ -23,7 +23,7 @@ const getTodayHours = (raw?: string | null): DayHours | null => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const Farmacie: React.FC = () => {
-  const { settings, pharmacies, currentUser, connectToPharmacy, unlinkPharmacy, hubRequests, updateSettings, setToast, immediateDisconnect } = usePharmaviaStore();
+  const { settings, pharmacies, currentUser, connectToPharmacy, unlinkPharmacy, hubRequests, setToast, immediateDisconnect } = usePharmaviaStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [userCoords, setUserCoords] = useState<{lat: number, lng: number} | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
@@ -34,8 +34,8 @@ const Farmacie: React.FC = () => {
   const [isMapReady, setIsMapReady] = useState(false);
   const [openPharmacyId, setOpenPharmacyId] = useState<string | null>(null);
 
-  const isListView = settings.isListView;
-  const toggleListView = () => updateSettings({ isListView: !isListView });
+  const [isListView, setIsListView] = useState(true);
+  const toggleListView = () => setIsListView(v => !v);
   
   const mapRef = useRef<any | null>(null);
   const markersLayerRef = useRef<any | null>(null);

@@ -68,11 +68,11 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const { 
     medications, currentUser, activePatientId, 
     connections, requestRefill, deleteMedication, updateMedication, updateRefillStatus,
-    pharmacies, refillRequests, registeredUsers, settings, updateSettings, setToast
+    pharmacies, refillRequests, registeredUsers, settings, setToast
   } = usePharmaviaStore();
 
-  const isListView = settings.isListView;
-  const toggleView = () => updateSettings({ isListView: !isListView });
+  const [isListView, setIsListView] = useState(true);
+  const toggleView = () => setIsListView(v => !v);
   
   const [showHubInfo, setShowHubInfo] = useState(true);
   const [showArchived, setShowArchived] = useState(false);

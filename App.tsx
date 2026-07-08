@@ -204,7 +204,7 @@ const App: React.FC = () => {
     setActivePatient, activePatientId, setupRealtimeListeners, doses, 
     connections, medications, registeredUsers, refillRequests,
     updatePassword, logout, updateShowIntro, showIntro, setShowIntro,
-    supabaseOffline
+    supabaseOffline, setToast
   } = usePharmaviaStore();
   
   const [activeTab, setActiveTab] = useState('oggi');
@@ -418,6 +418,10 @@ const App: React.FC = () => {
             icon: '/icons/icon-192.png'
           });
         }
+        // Also show an in-app toast so the user sees it while the app is open
+        // (the store realtime handler also calls setToast; the store's setToast
+        // de-dupes by message so a second call for the same text is a no-op)
+        setToast(`${latest.title}: ${latest.message}`, 'info');
         notifiedInternalNotifsRef.current.add(latest.id);
       }
 
