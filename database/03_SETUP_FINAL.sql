@@ -27,6 +27,11 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS consent_accepted_at    TIME
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS privacy_policy_version TEXT     DEFAULT '2026-06-28';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS delivery_address       TEXT;
 
+-- ================================================================
+-- ENSURE MEDICATION THRESHOLD COLUMN EXISTS (idempotent)
+-- ================================================================
+ALTER TABLE public.medications ADD COLUMN IF NOT EXISTS low_stock_threshold INTEGER DEFAULT 5;
+
 -- Clean up legacy policy replaced by find_patient_by_code() function
 DROP POLICY IF EXISTS profiles_patient_code_lookup ON public.profiles;
 

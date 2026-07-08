@@ -218,7 +218,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             const currentUser = get().currentUser;
             
             // Low stock notification
-            if (newMed.remaining_doses < 5 && oldMed.remaining_doses >= 5) {
+            if (newMed.remaining_doses < (newMed.low_stock_threshold ?? 5) && oldMed.remaining_doses >= (newMed.low_stock_threshold ?? 5)) {
               const isPatient = currentUser?.id === newMed.patient_id;
               const isCaregiver = get().connections.some(c => c.caregiverId === currentUser?.id && c.patientId === newMed.patient_id);
               
@@ -440,7 +440,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             medications: meds.data?.map(m => ({
               id: m.id, patientId: m.patient_id, name: m.name, dosage: m.dosage,
               instructions: m.instructions, frequency: m.frequency, times: m.times,
-              days: m.days || [], remainingDoses: m.remaining_doses || 0, totalDoses: m.total_doses || 0, 
+              days: m.days || [], remainingDoses: m.remaining_doses || 0, totalDoses: m.total_doses || 0,
+              lowStockThreshold: m.low_stock_threshold ?? 5,
               isArchived: m.is_archived, addedBy: m.added_by, preferredPharmacyId: m.preferred_pharmacy_id
             })) || [],
             connections: conns.data?.map(c => ({
@@ -965,6 +966,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const { error } = await supabase.from('medications').insert({
           patient_id: med.patientId, name: med.name, dosage: med.dosage, instructions: med.instructions || null, frequency: med.frequency,
           times: med.times, days: med.days, remaining_doses: med.remainingDoses, total_doses: med.totalDoses,
+          low_stock_threshold: med.lowStockThreshold ?? 5,
           added_by: med.addedBy || null,
           preferred_pharmacy_id: med.preferredPharmacyId || null, is_archived: false
         });
@@ -987,6 +989,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           dbUpdates.total_doses = updates.totalDoses;
           // DON'T auto-sync remaining_doses - only update it if explicitly provided
         }
+        if (updates.lowStockThreshold !== undefined) dbUpdates.low_stock_threshold = updates.lowStockThreshold;
         if (updates.preferredPharmacyId !== undefined) dbUpdates.preferred_pharmacy_id = updates.preferredPharmacyId || null;
         if (updates.isArchived !== undefined) dbUpdates.is_archived = updates.isArchived;
         const { error } = await supabase.from('medications').update(dbUpdates).eq('id', id);
@@ -1197,7 +1200,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: newRemaining } : m)
                }));
                // Trigger low-stock notification client-side if below threshold
-               if (newRemaining < 5 && med.remainingDoses >= 5) {
+               const threshold = med.lowStockThreshold ?? 5;
+               if (newRemaining < threshold && med.remainingDoses >= threshold) {
                  get().addNotification({
                    title: 'Scorta Bassa',
                    message: `Il farmaco ${med.name} sta per finire (${newRemaining} ${newRemaining === 1 ? 'dose rimasta' : 'dosi rimaste'}).`,

@@ -52,6 +52,7 @@ export interface Medication {
   times: string[]; 
   remainingDoses: number;
   totalDoses: number;
+  lowStockThreshold: number;
   addedBy: string;
   isArchived?: boolean;
   preferredPharmacyId?: string;

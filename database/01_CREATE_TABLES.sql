@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS public.medications (
   days TEXT[],
   remaining_doses INTEGER DEFAULT 0,
   total_doses INTEGER DEFAULT 0,
+  low_stock_threshold INTEGER DEFAULT 5,
   is_archived BOOLEAN DEFAULT false,
   added_by UUID,
   preferred_pharmacy_id UUID,
