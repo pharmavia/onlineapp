@@ -7,12 +7,13 @@ import {
   ShieldCheck as ShieldIcon, UserCheck, Ban, Terminal,
   LayoutDashboard, Check, Navigation,
   RefreshCw, LayoutGrid, List, Power, RotateCcw, ShieldAlert,
-  BarChart3, PieChart as PieIcon, TrendingUp, Filter, Activity
+  BarChart3, PieChart as PieIcon, TrendingUp, Filter, Activity,
+  Mail, Clock, AlertCircle, Building2, CreditCard, ChevronDown
 } from 'lucide-react';
 import { PharmacyProfile, UserRole, DoseStatus } from '../types';
 import { supabase } from '../supabaseClient';
 import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
   PieChart, Pie, Cell, AreaChart, Area 
 } from 'recharts';
 
@@ -49,7 +50,7 @@ const AdminDashboard: React.FC = () => {
   const { 
     pharmacies, logout, createPharmacy, updatePharmacy, 
     registeredUsers, fetchInitialData, suspendUser, suspendPharmacy, restorePharmacy,
-    refillRequests, doses
+    refillRequests, doses, patientLicenses, hubRequests
   } = usePharmaviaStore();
   
   const [activeTab, setActiveTab] = useState<'active' | 'archive' | 'users' | 'map' | 'diagnostics'>('active');
@@ -60,6 +61,7 @@ const AdminDashboard: React.FC = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'patients' | 'caregivers' | 'admins' | 'invited'>('all');
   
   // Analytics Selector
   const [selectedPhId, setSelectedPhId] = useState<string>('global');
@@ -142,6 +144,9 @@ const AdminDashboard: React.FC = () => {
     const targetUsers = isGlobal ? registeredUsers : registeredUsers.filter(u => u.pharmacyId === selectedPhId);
     const targetRefills = isGlobal ? refillRequests : refillRequests.filter(r => r.pharmacyId === selectedPhId);
     const targetDoses = isGlobal ? doses : doses.filter(d => targetUsers.some(u => u.id === d.patientId));
+    // Use patientLicenses (from licenses table) as the source of truth — usedLicenses column can be stale
+    const targetLicenses = isGlobal ? patientLicenses : patientLicenses.filter(l => l.pharmacyId === selectedPhId);
+    const targetHubRequests = isGlobal ? hubRequests : hubRequests.filter(r => r.pharmacyId === selectedPhId);
 
     const taken = targetDoses.filter(d => d.status === DoseStatus.TAKEN).length;
     const totalD = targetDoses.length;
@@ -150,24 +155,58 @@ const AdminDashboard: React.FC = () => {
     return {
       totalUsers: targetUsers.length,
       activeHubs: isGlobal ? activeHubs.length : (targetPh?.status === 'active' ? 1 : 0),
-      activeLicenses: Math.max(0, isGlobal ? pharmacies.reduce((acc, curr) => acc + (curr.usedLicenses || 0), 0) : (targetPh?.usedLicenses || 0)),
+      // Real count from the licenses table, not the stale usedLicenses column
+      activeLicenses: targetLicenses.length,
       totalCapacity: isGlobal ? pharmacies.reduce((acc, curr) => acc + (curr.totalLicenses || 0), 0) : (targetPh?.totalLicenses || 0),
       refillsTotal: targetRefills.length,
-      adherence: adherence
+      adherence: adherence,
+      invitedCount: targetUsers.filter(u => u.registrationStatus === 'invited').length,
+      provisionedCount: targetUsers.filter(u => u.registrationStatus === 'provisioned').length,
+      suspendedCount: targetUsers.filter(u => u.status === 'suspended').length,
+      pendingHubRequests: targetHubRequests.filter(r => r.status === 'pending').length,
     };
-  }, [registeredUsers, activeHubs, pharmacies, refillRequests, selectedPhId, doses]);
+  }, [registeredUsers, activeHubs, pharmacies, refillRequests, selectedPhId, doses, patientLicenses, hubRequests]);
 
   const roleChartData = useMemo(() => {
     const users = selectedPhId === 'global' ? registeredUsers : registeredUsers.filter(u => u.pharmacyId === selectedPhId);
+    const activePatients = users.filter(u => (u.role === UserRole.BASE_PATIENT || u.role === UserRole.HUB_PATIENT) && u.status !== 'suspended' && u.registrationStatus === 'active');
+    const invitedPatients = users.filter(u => (u.role === UserRole.BASE_PATIENT || u.role === UserRole.HUB_PATIENT) && u.registrationStatus === 'invited');
+    const provisionedPatients = users.filter(u => (u.role === UserRole.BASE_PATIENT || u.role === UserRole.HUB_PATIENT) && u.registrationStatus === 'provisioned');
     return [
-      // Fix: UserRole.PATIENT doesn't exist, filter by both patient variants
-      { name: 'Pazienti', value: users.filter(u => u.role === UserRole.BASE_PATIENT || u.role === UserRole.HUB_PATIENT).length },
+      { name: 'Pazienti Attivi', value: activePatients.length },
       { name: 'Caregivers', value: users.filter(u => u.role === UserRole.CAREGIVER).length },
+      { name: 'Invitati', value: invitedPatients.length },
+      { name: 'Config. Avvio', value: provisionedPatients.length },
       { name: 'Staff Hub', value: users.filter(u => u.role === UserRole.PHARMACY_ADMIN).length },
-    ];
+      { name: 'Sospesi', value: users.filter(u => u.status === 'suspended').length },
+    ].filter(d => d.value > 0);
   }, [registeredUsers, selectedPhId]);
 
-  const COLORS = ['#10B981', '#3B82F6', '#EF4444'];
+  // Per-hub breakdown for the diagnostics table
+  const perHubBreakdown = useMemo(() => {
+    return activeHubs.map(hub => {
+      const hubLicenses = patientLicenses.filter(l => l.pharmacyId === hub.id);
+      const hubUsers = registeredUsers.filter(u => u.pharmacyId === hub.id);
+      const hubRefills = refillRequests.filter(r => r.pharmacyId === hub.id);
+      const hubDoses = doses.filter(d => hubUsers.some(u => u.id === d.patientId));
+      const taken = hubDoses.filter(d => d.status === DoseStatus.TAKEN).length;
+      const adherence = hubDoses.length > 0 ? Math.round((taken / hubDoses.length) * 100) : 100;
+      const invited = hubUsers.filter(u => u.registrationStatus === 'invited').length;
+      return {
+        id: hub.id,
+        name: hub.name,
+        usedLicenses: hubLicenses.length,
+        totalLicenses: hub.totalLicenses,
+        activePatients: hubUsers.filter(u => u.registrationStatus === 'active').length,
+        invited,
+        refills: hubRefills.length,
+        adherence,
+        status: hub.status,
+      };
+    });
+  }, [activeHubs, patientLicenses, registeredUsers, refillRequests, doses]);
+
+  const COLORS = ['#10B981', '#3B82F6', '#F59E0B', '#F97316', '#8B5CF6', '#EF4444'];
 
   const handleAction = async () => {
     setError(''); setSuccess('');
@@ -286,62 +325,130 @@ const AdminDashboard: React.FC = () => {
                   </select>
                </div>
 
-               <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+               {/* Row 1 — 4 stat cards */}
+               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <StatCard icon={Users} label="Utenti Target" value={stats.totalUsers} color="emerald" />
+                  <StatCard icon={CreditCard} label="Licenze Attive" value={`${stats.activeLicenses}/${stats.totalCapacity}`} color="amber" />
+                  <StatCard icon={Mail} label="Inviti Pendenti" value={stats.invitedCount} color="amber" />
+                  <StatCard icon={AlertCircle} label="Richieste Hub" value={stats.pendingHubRequests} color="blue" />
+               </div>
+               {/* Row 2 — 4 stat cards */}
+               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <StatCard icon={Activity} label="Aderenza Media" value={`${stats.adherence}%`} color="blue" />
-                  <StatCard icon={Database} label="Licenze Attive" value={`${stats.activeLicenses}/${stats.totalCapacity}`} color="amber" />
                   <StatCard icon={Zap} label="Volume Refill" value={stats.refillsTotal} color="emerald" />
+                  <StatCard icon={Building2} label="Hub Attivi" value={`${stats.activeHubs}/${activeHubs.length}`} color="emerald" />
+                  <StatCard icon={ShieldAlert} label="Account Sospesi" value={stats.suspendedCount} color="amber" />
                </div>
 
                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  {/* Pie chart — account distribution */}
                   <div className="bg-white p-8 rounded-xl border border-slate-200 space-y-6 shadow-sm">
                     <h3 className="font-display font-extrabold text-lg flex items-center space-x-3 text-brand-dark"><PieIcon size={20} className="text-brand-primary" /><span>Distribuzione Account</span></h3>
-                    <div className="h-[300px]">
-                       <ResponsiveContainer width="100%" height="100%">
-                          <PieChart>
-                             <Pie data={roleChartData} innerRadius={60} outerRadius={100} paddingAngle={5} dataKey="value">
-                                {roleChartData.map((_, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} stroke="transparent" />)}
-                             </Pie>
-                             <Tooltip contentStyle={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '11px', fontWeight: '600' }} />
-                          </PieChart>
-                       </ResponsiveContainer>
-                    </div>
-                    <div className="flex justify-center space-x-6">
-                       {roleChartData.map((d, i) => (
-                         <div key={i} className="flex items-center space-x-2">
-                            <div className="w-2 h-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
-                            <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">{d.name}: {d.value}</span>
-                         </div>
-                       ))}
-                    </div>
+                    {roleChartData.length > 0 ? (
+                      <>
+                        <div className="h-[260px]">
+                           <ResponsiveContainer width="100%" height="100%">
+                              <PieChart>
+                                 <Pie data={roleChartData} innerRadius={55} outerRadius={95} paddingAngle={4} dataKey="value" label={({ name, value }) => `${value}`} labelLine={false}>
+                                    {roleChartData.map((_, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} stroke="transparent" />)}
+                                 </Pie>
+                                 <Tooltip contentStyle={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '11px', fontWeight: '600' }} />
+                              </PieChart>
+                           </ResponsiveContainer>
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-x-5 gap-y-2">
+                           {roleChartData.map((d, i) => (
+                             <div key={i} className="flex items-center space-x-1.5">
+                                <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[i % COLORS.length] }} />
+                                <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">{d.name}: <strong className="text-brand-dark">{d.value}</strong></span>
+                             </div>
+                           ))}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="h-[260px] flex items-center justify-center text-slate-300 font-bold text-sm">Nessun dato disponibile</div>
+                    )}
                   </div>
 
+                  {/* Bar chart — licenses per hub */}
                   <div className="bg-white p-8 rounded-xl border border-slate-200 space-y-6 shadow-sm">
-                    <h3 className="font-display font-extrabold text-lg flex items-center space-x-3 text-brand-dark"><TrendingUp size={20} className="text-brand-primary" /><span>Performance {selectedPhId === 'global' ? 'Network' : 'Hub'}</span></h3>
-                    <div className="h-[300px]">
-                       <ResponsiveContainer width="100%" height="100%">
-                          <AreaChart data={[
-                            { day: 'Lun', qty: Math.floor(stats.refillsTotal * 0.1) },
-                            { day: 'Mar', qty: Math.floor(stats.refillsTotal * 0.4) },
-                            { day: 'Mer', qty: Math.floor(stats.refillsTotal * 0.25) },
-                            { day: 'Gio', qty: Math.floor(stats.refillsTotal * 0.6) },
-                            { day: 'Ven', qty: Math.floor(stats.refillsTotal * 0.45) },
-                            { day: 'Sab', qty: stats.refillsTotal }
-                          ]}>
-                             <defs>
-                                <linearGradient id="colorArea" x1="0" y1="0" x2="0" y2="1">
-                                   <stop offset="5%" stopColor="#10B981" stopOpacity={0.2}/>
-                                   <stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
-                                </linearGradient>
-                             </defs>
-                             <XAxis dataKey="day" hide />
-                             <Tooltip contentStyle={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '11px', fontWeight: '600' }} />
-                             <Area type="monotone" dataKey="qty" stroke="#10B981" fillOpacity={1} fill="url(#colorArea)" strokeWidth={3} />
-                          </AreaChart>
-                       </ResponsiveContainer>
-                    </div>
+                    <h3 className="font-display font-extrabold text-lg flex items-center space-x-3 text-brand-dark"><BarChart3 size={20} className="text-brand-primary" /><span>Licenze per Hub</span></h3>
+                    {perHubBreakdown.length > 0 ? (
+                      <div className="h-[260px]">
+                         <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={perHubBreakdown} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+                               <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                               <XAxis dataKey="name" tick={{ fontSize: 10, fontWeight: 700, fill: '#94a3b8' }} tickFormatter={v => v.length > 10 ? v.slice(0, 10) + '…' : v} />
+                               <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} />
+                               <Tooltip contentStyle={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '11px', fontWeight: '600' }} />
+                               <Legend formatter={(v) => <span style={{ fontSize: 10, fontWeight: 700 }}>{v}</span>} />
+                               <Bar dataKey="usedLicenses" name="Usate" fill="#10B981" radius={[4,4,0,0]} />
+                               <Bar dataKey="totalLicenses" name="Capacità" fill="#e2e8f0" radius={[4,4,0,0]} />
+                            </BarChart>
+                         </ResponsiveContainer>
+                      </div>
+                    ) : (
+                      <div className="h-[260px] flex items-center justify-center text-slate-300 font-bold text-sm">Nessun hub attivo</div>
+                    )}
                   </div>
                </div>
+
+               {/* Per-hub breakdown table */}
+               {selectedPhId === 'global' && perHubBreakdown.length > 0 && (
+                 <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                   <div className="px-6 py-4 border-b border-slate-100 flex items-center space-x-3">
+                     <Database size={18} className="text-brand-primary" />
+                     <h3 className="font-display font-extrabold text-base text-brand-dark">Breakdown per Hub</h3>
+                   </div>
+                   <div className="overflow-x-auto">
+                     <table className="w-full text-left">
+                       <thead className="bg-slate-50 border-b border-slate-200">
+                         <tr>
+                           <th className="px-6 py-3 text-[10px] font-bold uppercase text-slate-400 tracking-wider">Hub</th>
+                           <th className="px-6 py-3 text-[10px] font-bold uppercase text-slate-400 tracking-wider text-center">Licenze</th>
+                           <th className="px-6 py-3 text-[10px] font-bold uppercase text-slate-400 tracking-wider text-center">Attivi</th>
+                           <th className="px-6 py-3 text-[10px] font-bold uppercase text-slate-400 tracking-wider text-center">Invitati</th>
+                           <th className="px-6 py-3 text-[10px] font-bold uppercase text-slate-400 tracking-wider text-center">Refill</th>
+                           <th className="px-6 py-3 text-[10px] font-bold uppercase text-slate-400 tracking-wider text-center">Aderenza</th>
+                           <th className="px-6 py-3 text-[10px] font-bold uppercase text-slate-400 tracking-wider text-center">Stato</th>
+                         </tr>
+                       </thead>
+                       <tbody className="divide-y divide-slate-100">
+                         {perHubBreakdown.map(hub => (
+                           <tr key={hub.id} className="hover:bg-slate-50/50 transition-colors">
+                             <td className="px-6 py-3 font-bold text-brand-dark text-sm">{hub.name}</td>
+                             <td className="px-6 py-3 text-center">
+                               <div className="flex items-center justify-center space-x-1">
+                                 <span className="font-bold text-brand-primary">{hub.usedLicenses}</span>
+                                 <span className="text-slate-300">/</span>
+                                 <span className="text-slate-400 text-sm">{hub.totalLicenses}</span>
+                               </div>
+                               <div className="mt-1 w-16 mx-auto h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                 <div className="h-full bg-brand-primary rounded-full" style={{ width: `${hub.totalLicenses > 0 ? (hub.usedLicenses / hub.totalLicenses) * 100 : 0}%` }} />
+                               </div>
+                             </td>
+                             <td className="px-6 py-3 text-center font-bold text-sm text-slate-700">{hub.activePatients}</td>
+                             <td className="px-6 py-3 text-center">
+                               {hub.invited > 0 ? (
+                                 <span className="px-2 py-0.5 bg-amber-50 text-amber-600 rounded-full text-[10px] font-bold border border-amber-100">{hub.invited}</span>
+                               ) : (
+                                 <span className="text-slate-300 text-sm">—</span>
+                               )}
+                             </td>
+                             <td className="px-6 py-3 text-center font-bold text-sm text-slate-700">{hub.refills}</td>
+                             <td className="px-6 py-3 text-center">
+                               <span className={`font-bold text-sm ${hub.adherence >= 80 ? 'text-emerald-600' : hub.adherence >= 60 ? 'text-amber-500' : 'text-rose-500'}`}>{hub.adherence}%</span>
+                             </td>
+                             <td className="px-6 py-3 text-center">
+                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${hub.status === 'suspended' ? 'bg-brand-warning/10 text-brand-warning' : 'bg-emerald-50 text-emerald-600'}`}>{hub.status === 'suspended' ? 'Sospeso' : 'Attivo'}</span>
+                             </td>
+                           </tr>
+                         ))}
+                       </tbody>
+                     </table>
+                   </div>
+                 </div>
+               )}
             </div>
           )}
 
@@ -400,34 +507,80 @@ const AdminDashboard: React.FC = () => {
 
           {activeTab === 'users' && (
             <div className="space-y-8 animate-in fade-in duration-500">
-               <div className="flex items-center space-x-4 bg-white p-4 rounded-xl border border-slate-200 max-w-xl shadow-sm group">
-                 <Search className="text-slate-300 group-focus-within:text-brand-primary transition-colors" size={20} />
-                 <input placeholder="Filtra email, nome o ruolo..." value={userSearch} onChange={e => setUserSearch(e.target.value)} className="bg-transparent border-none outline-none font-bold text-lg flex-1 text-brand-dark" />
+               {/* Search + role filter */}
+               <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+                 <div className="flex items-center space-x-3 bg-white p-4 rounded-xl border border-slate-200 flex-1 shadow-sm group">
+                   <Search className="text-slate-300 group-focus-within:text-brand-primary transition-colors" size={20} />
+                   <input placeholder="Filtra per email, nome..." value={userSearch} onChange={e => setUserSearch(e.target.value)} className="bg-transparent border-none outline-none font-bold text-lg flex-1 text-brand-dark" />
+                 </div>
+                 <div className="flex items-center space-x-2 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
+                   {([
+                     { key: 'all', label: 'Tutti' },
+                     { key: 'patients', label: 'Pazienti' },
+                     { key: 'caregivers', label: 'Caregiver' },
+                     { key: 'admins', label: 'Farmacisti' },
+                     { key: 'invited', label: 'Invitati' },
+                   ] as const).map(f => (
+                     <button key={f.key} onClick={() => setUserRoleFilter(f.key)} className={`px-3 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${userRoleFilter === f.key ? 'bg-brand-primary text-white shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}>{f.label}</button>
+                   ))}
+                 </div>
                </div>
+
                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
                  <table className="w-full text-left">
                     <thead className="bg-slate-50 border-b border-slate-200">
                        <tr>
                          <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider">Identità</th>
                          <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-center">Ruolo</th>
-                         <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-center">Stato</th>
+                         <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-center">Stato Account</th>
                          <th className="px-6 py-4 text-[11px] font-bold uppercase text-slate-400 tracking-wider text-right">Moderazione</th>
                        </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                       {registeredUsers.filter(u => u.name.toLowerCase().includes(userSearch.toLowerCase()) || u.email.toLowerCase().includes(userSearch.toLowerCase())).map(u => (
-                          <tr key={u.id} className="hover:bg-slate-50/50 transition-all group">
-                               <td className="px-6 py-4">
-                                 <div className="flex items-center space-x-4">
-                                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg shadow-sm ${u.status === 'suspended' ? 'bg-brand-warning/10 text-brand-warning' : 'bg-brand-primary/10 text-brand-primary'}`}>{u.name?.charAt(0)}</div>
-                                   <div><p className="font-bold text-brand-dark leading-tight">{u.name}</p><p className="text-[11px] font-bold text-slate-400 mt-0.5 uppercase tracking-tight">{u.email}</p></div>
-                                 </div>
-                               </td>
-                               <td className="px-6 py-4 text-center"><span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${u.role === UserRole.SUPER_ADMIN ? 'bg-brand-secondary/10 text-brand-secondary' : 'bg-brand-primary/10 text-brand-primary'}`}>{u.role}</span></td>
-                               <td className="px-6 py-4 text-center"><div className="flex items-center justify-center space-x-2"><div className={`w-2 h-2 rounded-full ${u.status === 'suspended' ? 'bg-brand-warning' : 'bg-brand-primary'}`} /><span className={`text-[10px] font-bold uppercase tracking-wider ${u.status === 'suspended' ? 'text-brand-warning' : 'text-brand-primary opacity-80'}`}>{u.status}</span></div></td>
-                               <td className="px-6 py-4 text-right"><button onClick={() => suspendUser(u.id, u.status !== 'suspended')} className={`px-4 py-2 rounded-lg transition-all font-bold text-[10px] uppercase tracking-wider ${u.status === 'suspended' ? 'bg-brand-primary text-white shadow-sm' : 'bg-brand-warning/10 text-brand-warning border border-brand-warning/20'}`}>{u.status === 'suspended' ? 'Riattiva' : 'Sospendi'}</button></td>
-                          </tr>
-                       ))}
+                       {registeredUsers
+                         .filter(u => {
+                           const matchText = u.name.toLowerCase().includes(userSearch.toLowerCase()) || u.email.toLowerCase().includes(userSearch.toLowerCase());
+                           if (!matchText) return false;
+                           if (userRoleFilter === 'patients') return u.role === UserRole.BASE_PATIENT || u.role === UserRole.HUB_PATIENT;
+                           if (userRoleFilter === 'caregivers') return u.role === UserRole.CAREGIVER;
+                           if (userRoleFilter === 'admins') return u.role === UserRole.PHARMACY_ADMIN;
+                           if (userRoleFilter === 'invited') return u.registrationStatus === 'invited';
+                           return true;
+                         })
+                         .map(u => {
+                           const regStatus = u.registrationStatus;
+                           const isSuspended = u.status === 'suspended';
+                           let statusBadge: React.ReactNode;
+                           if (isSuspended) {
+                             statusBadge = <span className="inline-flex items-center space-x-1 px-2.5 py-1 bg-rose-50 text-rose-500 rounded-full border border-rose-100 text-[9px] font-black uppercase tracking-wider"><Ban size={9} className="mr-0.5" />Sospeso</span>;
+                           } else if (regStatus === 'invited') {
+                             statusBadge = <span className="inline-flex items-center space-x-1 px-2.5 py-1 bg-amber-50 text-amber-600 rounded-full border border-amber-100 text-[9px] font-black uppercase tracking-wider"><Mail size={9} className="mr-0.5 animate-pulse" />Invito Inviato</span>;
+                           } else if (regStatus === 'provisioned') {
+                             statusBadge = <span className="inline-flex items-center space-x-1 px-2.5 py-1 bg-orange-50 text-orange-500 rounded-full border border-orange-100 text-[9px] font-black uppercase tracking-wider"><Clock size={9} className="mr-0.5 animate-pulse" />Config. Avvio</span>;
+                           } else {
+                             statusBadge = <span className="inline-flex items-center space-x-1 px-2.5 py-1 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100 text-[9px] font-black uppercase tracking-wider"><Check size={9} className="mr-0.5" />Attivo</span>;
+                           }
+                           return (
+                             <tr key={u.id} className={`hover:bg-slate-50/50 transition-all group ${isSuspended ? 'opacity-60' : ''}`}>
+                                  <td className="px-6 py-4">
+                                    <div className="flex items-center space-x-4">
+                                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg shadow-sm ${isSuspended ? 'bg-rose-50 text-rose-400' : regStatus === 'invited' ? 'bg-amber-50 text-amber-500' : regStatus === 'provisioned' ? 'bg-orange-50 text-orange-400' : 'bg-brand-primary/10 text-brand-primary'}`}>{u.name?.charAt(0)?.toUpperCase() || '?'}</div>
+                                      <div>
+                                        <p className="font-bold text-brand-dark leading-tight">{u.name}</p>
+                                        <p className="text-[11px] font-bold text-slate-400 mt-0.5 tracking-tight">{u.email}</p>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="px-6 py-4 text-center">
+                                    <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${u.role === UserRole.SUPER_ADMIN ? 'bg-brand-secondary/10 text-brand-secondary' : u.role === UserRole.PHARMACY_ADMIN ? 'bg-purple-100 text-purple-600' : u.role === UserRole.CAREGIVER ? 'bg-blue-100 text-blue-600' : 'bg-brand-primary/10 text-brand-primary'}`}>{u.role}</span>
+                                  </td>
+                                  <td className="px-6 py-4 text-center">{statusBadge}</td>
+                                  <td className="px-6 py-4 text-right">
+                                    <button onClick={() => suspendUser(u.id, u.status !== 'suspended')} className={`px-4 py-2 rounded-lg transition-all font-bold text-[10px] uppercase tracking-wider ${u.status === 'suspended' ? 'bg-brand-primary text-white shadow-sm' : 'bg-brand-warning/10 text-brand-warning border border-brand-warning/20'}`}>{u.status === 'suspended' ? 'Riattiva' : 'Sospendi'}</button>
+                                  </td>
+                             </tr>
+                           );
+                         })}
                     </tbody>
                  </table>
                </div>

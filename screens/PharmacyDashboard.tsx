@@ -549,22 +549,26 @@ const PharmacyDashboard: React.FC = () => {
                       <div className="md:hidden space-y-3">
                         {myPatients.filter(u => u.name.toLowerCase().includes(licenseSearch.toLowerCase()) || u.email.toLowerCase().includes(licenseSearch.toLowerCase())).map(u => {
                           const lic = myActiveLicenses.find(l => l.patientEmail.toLowerCase() === u.email.toLowerCase());
+                          const isInvited = u.registrationStatus === 'invited';
                           const isProvisioned = u.registrationStatus === 'provisioned';
+                          const isPending = isInvited || isProvisioned;
                           return (
                             <div key={u.id} className={`rounded-2xl border p-4 space-y-3 shadow-sm ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'}`}>
                               <div className="flex items-center justify-between gap-3">
                                 <div className="flex items-center space-x-3 min-w-0">
-                                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${isProvisioned ? 'bg-brand-warning/10 text-brand-warning' : 'bg-emerald-100 text-emerald-600'}`}>{u.name.charAt(0)}</div>
+                                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${isInvited ? 'bg-amber-50 text-amber-500' : isProvisioned ? 'bg-orange-50 text-orange-500' : 'bg-emerald-100 text-emerald-600'}`}>{u.name.charAt(0)}</div>
                                   <div className="min-w-0">
                                     <p className={`font-bold text-sm leading-tight truncate ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{u.name}</p>
                                     <p className={`text-[11px] truncate ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>{u.email}</p>
                                     {u.phone && <p className={`text-[10px] mt-0.5 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-300'}`}>{u.phone}</p>}
                                   </div>
                                 </div>
-                                {isProvisioned ? (
-                                  <span className="shrink-0 flex items-center space-x-1 px-2.5 py-1 bg-brand-warning/5 text-brand-warning rounded-full border border-brand-warning/10 text-[9px] font-black uppercase"><Clock size={10} className="mr-1 animate-pulse" />In Attesa</span>
+                                {isInvited ? (
+                                  <span className="shrink-0 flex items-center px-2.5 py-1 bg-amber-50 text-amber-500 rounded-full border border-amber-100 text-[9px] font-black uppercase"><Mail size={9} className="mr-1 animate-pulse" />Invito Inviato</span>
+                                ) : isProvisioned ? (
+                                  <span className="shrink-0 flex items-center px-2.5 py-1 bg-orange-50 text-orange-500 rounded-full border border-orange-100 text-[9px] font-black uppercase"><Clock size={9} className="mr-1 animate-pulse" />Config. Avvio</span>
                                 ) : (
-                                  <span className="shrink-0 flex items-center space-x-1 px-2.5 py-1 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100 text-[9px] font-black uppercase"><ShieldCheck size={10} className="mr-1" />Attivo</span>
+                                  <span className="shrink-0 flex items-center px-2.5 py-1 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100 text-[9px] font-black uppercase"><ShieldCheck size={9} className="mr-1" />Attivo</span>
                                 )}
                               </div>
                               <div className="flex gap-2">
@@ -605,12 +609,13 @@ const PharmacyDashboard: React.FC = () => {
                             <tbody className="divide-y divide-slate-100">
                                {myPatients.filter(u => u.name.toLowerCase().includes(licenseSearch.toLowerCase()) || u.email.toLowerCase().includes(licenseSearch.toLowerCase())).map(u => {
                                   const lic = myActiveLicenses.find(l => l.patientEmail.toLowerCase() === u.email.toLowerCase());
+                                  const isInvited = u.registrationStatus === 'invited';
                                   const isProvisioned = u.registrationStatus === 'provisioned';
                                   return (
                                     <tr key={u.id} className="hover:bg-slate-50/50 transition-colors">
                                        <td className="px-6 py-4">
                                           <div className="flex items-center space-x-3">
-                                             <div className={`w-10 h-10 ${isProvisioned ? 'bg-brand-warning/10 text-brand-warning' : 'bg-emerald-100 text-emerald-600'} rounded-xl flex items-center justify-center font-bold`}>{u.name.charAt(0)}</div>
+                                             <div className={`w-10 h-10 ${isInvited ? 'bg-amber-50 text-amber-500' : isProvisioned ? 'bg-orange-50 text-orange-500' : 'bg-emerald-100 text-emerald-600'} rounded-xl flex items-center justify-center font-bold`}>{u.name.charAt(0)}</div>
                                              <div>
                                                <p className="font-bold text-brand-dark leading-none">{u.name}</p>
                                                <p className="text-[11px] text-slate-400 font-semibold mt-1 tracking-tight">{u.email}</p>
@@ -620,14 +625,19 @@ const PharmacyDashboard: React.FC = () => {
                                        </td>
                                        <td className="px-6 py-4 text-center">
                                           <div className="flex flex-col items-center">
-                                             {isProvisioned ? (
-                                               <div className="flex items-center space-x-1.5 px-3 py-1 bg-brand-warning/5 text-brand-warning rounded-full border border-brand-warning/10">
-                                                  <Clock size={12} className="animate-pulse" />
-                                                  <span className="text-[10px] font-bold uppercase tracking-wider">In Attesa</span>
+                                             {isInvited ? (
+                                               <div className="flex items-center space-x-1.5 px-3 py-1 bg-amber-50 text-amber-500 rounded-full border border-amber-100">
+                                                  <Mail size={11} className="animate-pulse" />
+                                                  <span className="text-[10px] font-bold uppercase tracking-wider">Invito Inviato</span>
+                                               </div>
+                                             ) : isProvisioned ? (
+                                               <div className="flex items-center space-x-1.5 px-3 py-1 bg-orange-50 text-orange-500 rounded-full border border-orange-100">
+                                                  <Clock size={11} className="animate-pulse" />
+                                                  <span className="text-[10px] font-bold uppercase tracking-wider">Config. Avvio</span>
                                                </div>
                                              ) : (
                                                <div className="flex items-center space-x-1.5 px-3 py-1 bg-emerald-100 text-emerald-600 rounded-full border border-emerald-100">
-                                                  <ShieldCheck size={12} />
+                                                  <ShieldCheck size={11} />
                                                   <span className="text-[10px] font-bold uppercase tracking-wider">Attivo</span>
                                                </div>
                                              )}
