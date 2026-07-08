@@ -255,10 +255,66 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             }
             get().fetchInitialData();
           })
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_requests' }, (p) => {
-            if (p.eventType !== 'INSERT') get().fetchInitialData();
+          // Caregiver_requests: INSERT already handled above.
+          // DELETE — remove from state immediately on both sides (caregiver + patient)
+          // Note: payload.old may only contain the PK without REPLICA IDENTITY FULL,
+          // so we filter by id which is always present.
+          .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'caregiver_requests' }, (payload) => {
+            const deletedId = (payload.old as any)?.id;
+            if (deletedId) {
+              set(state => ({
+                sentRequests: state.sentRequests.filter(r => r.id !== deletedId),
+                requests: state.requests.filter(r => r.id !== deletedId)
+              }));
+            }
+            get().fetchInitialData();
           })
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'connections' }, () => get().fetchInitialData())
+          // Connections: immediate state update for both sides on INSERT/DELETE
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'connections' }, (payload) => {
+            const row = payload.new as any;
+            const currentUser = get().currentUser;
+            if (row && currentUser) {
+              const newConn = {
+                caregiverId: row.caregiver_id,
+                patientId: row.patient_id,
+                caregiverName: row.caregiver_name,
+                patientName: row.patient_name,
+                relationship: row.relationship || 'Caregiver',
+                permissions: row.permissions
+              };
+              // Caregiver sees new patient appear immediately + sentRequests cleared
+              if (row.caregiver_id === currentUser.id) {
+                set(state => ({
+                  connections: [...state.connections.filter(
+                    c => !(c.caregiverId === newConn.caregiverId && c.patientId === newConn.patientId)
+                  ), newConn],
+                  sentRequests: state.sentRequests.filter(r => r.patientId !== row.patient_id)
+                }));
+                get().setToast(`${row.patient_name} ha accettato la tua richiesta! ✅`, 'success');
+              }
+              // Patient sees new caregiver immediately
+              if (row.patient_id === currentUser.id) {
+                set(state => ({
+                  connections: [...state.connections.filter(
+                    c => !(c.caregiverId === newConn.caregiverId && c.patientId === newConn.patientId)
+                  ), newConn]
+                }));
+              }
+            }
+            get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'connections' }, (payload) => {
+            const row = payload.old as any;
+            if (row) {
+              set(state => ({
+                connections: state.connections.filter(
+                  c => !(c.caregiverId === row.caregiver_id && c.patientId === row.patient_id)
+                )
+              }));
+            }
+            get().fetchInitialData();
+          })
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'connections' }, () => get().fetchInitialData())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'licenses' }, () => get().fetchInitialData())
           .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'hub_requests' }, (payload) => {
             get().fetchInitialData();
@@ -927,62 +983,65 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       },
 
       approveRequest: async (reqId) => {
-        if (get().isInitialDataLoading) return;
         const req = get().requests.find(r => r.id === reqId);
         if (!req) return;
         const user = get().currentUser;
         if (!user) return;
         
-        set({ isInitialDataLoading: true });
-        try {
-          const { error: connError } = await supabase.from('connections').insert({
-            caregiver_id: req.caregiverId,
-            patient_id: req.patientId,
-            caregiver_name: req.caregiverName,
-            patient_name: user.name,
+        // No isInitialDataLoading guard here — that flag can be true during any
+        // background fetch and would silently block the user's approve action.
+        // The component is responsible for preventing double-clicks.
+        const { error: connError } = await supabase.from('connections').insert({
+          caregiver_id: req.caregiverId,
+          patient_id: req.patientId,
+          caregiver_name: req.caregiverName,
+          patient_name: user.name,
+          relationship: 'Caregiver',
+          permissions: req.permissions
+        });
+        if (connError) throw new Error(connError.message);
+        
+        await supabase.from('caregiver_requests').delete().eq('id', reqId);
+
+        // Optimistic state update — patient side
+        set(state => ({
+          requests: state.requests.filter(r => r.id !== reqId),
+          connections: [...state.connections.filter(
+            c => !(c.caregiverId === req.caregiverId && c.patientId === req.patientId)
+          ), {
+            caregiverId: req.caregiverId,
+            patientId: req.patientId,
+            caregiverName: req.caregiverName,
+            patientName: user.name,
             relationship: 'Caregiver',
             permissions: req.permissions
-          });
-          if (connError) throw connError;
-          
-          const { error: delError } = await supabase.from('caregiver_requests').delete().eq('id', reqId);
-          if (delError) throw delError;
+          }]
+        }));
 
-          // Optimistic update — immediately remove from pending and add to connections
-          set(state => ({
-            requests: state.requests.filter(r => r.id !== reqId),
-            connections: [...state.connections, {
-              caregiverId: req.caregiverId,
-              patientId: req.patientId,
-              caregiverName: req.caregiverName,
-              patientName: user.name,
-              relationship: 'Caregiver',
-              permissions: req.permissions
-            }]
-          }));
-        } catch (err) {
-          console.error("Request approval failed:", err);
-        } finally {
-          // Reset flag FIRST so fetchInitialData can run (fixes the blocked-fetch bug)
-          set({ isInitialDataLoading: false });
-          get().fetchInitialData();
-        }
+        // Notify caregiver in real-time via push so they see the connection immediately
+        supabase.functions.invoke('send-push', {
+          body: {
+            userId: req.caregiverId,
+            title: 'Richiesta Accettata! ✅',
+            body: `${user.name} ha accettato la tua richiesta di connessione.`,
+            notification: {
+              title: 'Richiesta Caregiver Accettata!',
+              message: `${user.name} ha accettato la tua richiesta. Sei ora connesso come caregiver.`,
+              type: 'system',
+            },
+          }
+        }).catch(() => {});
+
+        get().fetchInitialData(true);
       },
 
       rejectRequest: async (reqId) => {
-        if (get().isInitialDataLoading) return;
-        set({ isInitialDataLoading: true });
-        try {
-          const { error } = await supabase.from('caregiver_requests').delete().eq('id', reqId);
-          if (error) throw error;
-          // Optimistic update
-          set(state => ({ requests: state.requests.filter(r => r.id !== reqId) }));
-        } catch (err) {
-          console.error("Request rejection failed:", err);
-        } finally {
-          set({ isInitialDataLoading: false });
-          get().fetchInitialData();
-        }
+        // No isInitialDataLoading guard — same reasoning as approveRequest.
+        const { error } = await supabase.from('caregiver_requests').delete().eq('id', reqId);
+        if (error) throw new Error(error.message);
+        // Optimistic update
+        set(state => ({ requests: state.requests.filter(r => r.id !== reqId) }));
+        get().fetchInitialData();
       },
 
       updateConnection: async (caregiverId, perms) => {
