@@ -1,31 +1,42 @@
 -- ================================================================
 -- PHARMAVIA DATABASE SETUP - SCRIPT 3 of 4
--- FINAL SETUP: BACK-FILL + VERIFICATION
+-- FINAL SETUP: BACK-FILL + IDEMPOTENT ADDITIONS + VERIFICATION
 -- ================================================================
 -- Run THIRD in Supabase SQL Editor (after 02_ENABLE_RLS_POLICIES.sql)
--- Safe to re-run.
+-- Safe to re-run — all statements are idempotent.
 --
--- Purpose: ensures columns that were added over time are present in
--- any pre-existing database. Fresh installs already have all of these
--- from 01_CREATE_TABLES.sql, so the ADD COLUMN lines are a no-op.
+-- Purpose: ensures columns/tables/triggers added over time exist on
+-- any database regardless of when it was originally created.
+-- Fresh installs from 01_CREATE_TABLES.sql already have all of these
+-- so every ALTER TABLE here is a safe no-op.
 -- ================================================================
 
 -- ================================================================
--- ENSURE ALL PROFILE COLUMNS EXIST (idempotent — safe on any DB)
+-- ENSURE ALL PROFILE COLUMNS EXIST (idempotent)
 -- ================================================================
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS show_intro             BOOLEAN  DEFAULT true;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS viewed_sections        TEXT[]   DEFAULT '{}';
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS registration_status    TEXT     DEFAULT 'active';
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS subscription_status    TEXT     DEFAULT 'inactive';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS show_intro             BOOLEAN    DEFAULT true;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS viewed_sections        TEXT[]     DEFAULT '{}';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS registration_status    TEXT       DEFAULT 'active';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS subscription_status    TEXT       DEFAULT 'inactive';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS loyalty_card_number    TEXT;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS patient_code           TEXT     UNIQUE;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS streak                 INTEGER  DEFAULT 0;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS patient_code           TEXT       UNIQUE;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS streak                 INTEGER    DEFAULT 0;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS avatar_url             TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone                  TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS tax_code               TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS consent_accepted_at    TIMESTAMPTZ;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS privacy_policy_version TEXT     DEFAULT '2026-06-28';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS privacy_policy_version TEXT       DEFAULT '2026-06-28';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS delivery_address       TEXT;
+-- Stripe payment columns (added v3)
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS stripe_customer_id     TEXT       UNIQUE;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT       UNIQUE;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS subscription_ends_at   TIMESTAMPTZ;
+
+-- Stripe fast-lookup indexes (idempotent)
+CREATE INDEX IF NOT EXISTS idx_profiles_stripe_customer
+  ON public.profiles(stripe_customer_id) WHERE stripe_customer_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_profiles_stripe_sub
+  ON public.profiles(stripe_subscription_id) WHERE stripe_subscription_id IS NOT NULL;
 
 -- ================================================================
 -- ENSURE MEDICATION THRESHOLD COLUMN EXISTS (idempotent)
@@ -45,7 +56,6 @@ UPDATE public.profiles SET subscription_status = 'inactive' WHERE subscription_s
 
 -- ================================================================
 -- ENSURE DELIVERY & INTEGRATION COLUMNS EXIST (idempotent)
--- Added in v2.x — safe no-op on fresh installs from 01_CREATE_TABLES.sql
 -- ================================================================
 ALTER TABLE public.pharmacies
   ADD COLUMN IF NOT EXISTS webhook_url       TEXT,
@@ -57,7 +67,6 @@ ALTER TABLE public.refill_requests
   ADD COLUMN IF NOT EXISTS delivery_address TEXT,
   ADD COLUMN IF NOT EXISTS delivery_notes   TEXT;
 
--- Partial index for fast active delivery lookups
 CREATE INDEX IF NOT EXISTS idx_refill_requests_fulfillment
   ON public.refill_requests(pharmacy_id, fulfillment_type)
   WHERE status IN ('PENDING', 'READY');
@@ -85,13 +94,87 @@ CREATE POLICY push_sub_self ON public.push_subscriptions
   FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
 -- ================================================================
+-- SUBSCRIPTION_EVENTS (Stripe webhook audit log) — idempotent
+-- ================================================================
+CREATE TABLE IF NOT EXISTS public.subscription_events (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  stripe_event_id TEXT UNIQUE NOT NULL,
+  user_id         UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  event_type      TEXT NOT NULL,
+  status          TEXT,
+  amount_cents    INTEGER,
+  currency        TEXT DEFAULT 'eur',
+  raw_payload     JSONB,
+  processed_at    TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sub_events_user   ON public.subscription_events(user_id);
+CREATE INDEX IF NOT EXISTS idx_sub_events_type   ON public.subscription_events(event_type);
+CREATE INDEX IF NOT EXISTS idx_sub_events_stripe ON public.subscription_events(stripe_event_id);
+
+ALTER TABLE public.subscription_events ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS sub_events_read        ON public.subscription_events;
+DROP POLICY IF EXISTS sub_events_super_admin ON public.subscription_events;
+CREATE POLICY sub_events_read ON public.subscription_events
+  FOR SELECT USING (user_id = auth.uid());
+CREATE POLICY sub_events_super_admin ON public.subscription_events
+  FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
+-- ================================================================
+-- LICENSE COUNTER TRIGGER — keep pharmacies.used_licenses in sync
+-- ================================================================
+CREATE OR REPLACE FUNCTION public.sync_used_licenses()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE target_pharmacy_id UUID;
+BEGIN
+  target_pharmacy_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.pharmacy_id ELSE NEW.pharmacy_id END;
+  UPDATE public.pharmacies
+    SET used_licenses = (SELECT COUNT(*) FROM public.licenses WHERE pharmacy_id = target_pharmacy_id)
+    WHERE id = target_pharmacy_id;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_used_licenses ON public.licenses;
+CREATE TRIGGER trg_sync_used_licenses
+  AFTER INSERT OR DELETE ON public.licenses
+  FOR EACH ROW EXECUTE FUNCTION public.sync_used_licenses();
+
+-- Back-fill: correct all used_licenses counters right now
+UPDATE public.pharmacies p
+SET used_licenses = (SELECT COUNT(*) FROM public.licenses l WHERE l.pharmacy_id = p.id);
+
+-- ================================================================
+-- REALTIME: Full row data for DELETE events + publication setup
+-- ================================================================
+ALTER TABLE public.caregiver_requests REPLICA IDENTITY FULL;
+ALTER TABLE public.connections        REPLICA IDENTITY FULL;
+ALTER TABLE public.hub_requests       REPLICA IDENTITY FULL;
+ALTER TABLE public.user_notifications REPLICA IDENTITY FULL;
+
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['caregiver_requests','connections','hub_requests','user_notifications'] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND tablename = t
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+    END IF;
+  END LOOP;
+END;
+$$;
+
+-- ================================================================
 -- VERIFICATION — confirm everything is wired up before testing
 -- ================================================================
 
--- 1. All 13 tables present (including push_subscriptions)
+-- 1. All tables present
 SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;
 
--- 2. RLS enabled on every table (all rows → rls_enabled = true)
+-- 2. RLS enabled on every table
 SELECT tablename, rowsecurity AS rls_enabled
 FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;
 
@@ -106,18 +189,22 @@ FROM information_schema.triggers
 WHERE trigger_name = 'on_auth_user_created';
 
 -- 5. Helper functions exist
-SELECT proname, prosrc AS body_snippet FROM pg_proc
-WHERE proname IN ('is_super_admin', 'is_caregiver_for_license', 'find_patient_by_code')
+SELECT proname FROM pg_proc
+WHERE proname IN ('is_super_admin', 'is_caregiver_for_license', 'find_patient_by_code', 'sync_used_licenses')
 ORDER BY proname;
+
+-- 6. Replica identity set correctly
+SELECT c.relname AS table_name,
+       CASE c.relreplident WHEN 'f' THEN 'FULL' WHEN 'd' THEN 'DEFAULT' ELSE other END AS replica_identity
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relkind = 'r'
+  AND c.relname IN ('caregiver_requests','connections','hub_requests','user_notifications')
+ORDER BY c.relname;
+
+-- 7. License counter back-fill check
+SELECT id, name, used_licenses AS stored, (SELECT COUNT(*) FROM public.licenses l WHERE l.pharmacy_id = p.id) AS actual
+FROM public.pharmacies p ORDER BY name;
 
 -- ================================================================
 -- SCRIPT 3 COMPLETE ✓  Next: Run 04_BOOTSTRAP_SUPER_ADMIN.sql
 -- ================================================================
--- Expected results:
---   • 13 tables listed (push_subscriptions added in v2)
---   • All tables: rls_enabled = true
---   • profiles has 7 policies, all other tables have 5
---   • on_auth_user_created trigger listed
---   • 3 helper functions listed: find_patient_by_code, is_caregiver_for_license, is_super_admin
--- ================================================================
-

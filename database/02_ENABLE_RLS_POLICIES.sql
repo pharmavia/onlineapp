@@ -21,6 +21,7 @@ ALTER TABLE public.offers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.refill_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.hub_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.subscription_events ENABLE ROW LEVEL SECURITY;
 
 -- ================================================================
 -- DROP ALL EXISTING POLICIES (safe re-run)
@@ -440,6 +441,21 @@ FOR DELETE USING (user_id = auth.uid());
 
 CREATE POLICY user_notifications_super_admin ON public.user_notifications
 FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
+
+-- ================================================================
+-- SUBSCRIPTION_EVENTS POLICIES (Stripe webhook audit log)
+-- ================================================================
+DROP POLICY IF EXISTS sub_events_read        ON public.subscription_events;
+DROP POLICY IF EXISTS sub_events_super_admin ON public.subscription_events;
+
+-- Users can read their own payment history
+CREATE POLICY sub_events_read ON public.subscription_events
+  FOR SELECT USING (user_id = auth.uid());
+
+-- Only service-role (webhook Edge Function) writes events;
+-- super-admin can see everything for support purposes
+CREATE POLICY sub_events_super_admin ON public.subscription_events
+  FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 
 -- ================================================================
 -- SCRIPT 2 COMPLETE ✓  Next: Run 03_SETUP_FINAL.sql

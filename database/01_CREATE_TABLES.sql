@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   -- GDPR Art. 7: record when and which version of privacy policy was accepted
   consent_accepted_at TIMESTAMPTZ,
   privacy_policy_version TEXT DEFAULT '2026-06-28',
+  -- Stripe payment integration
+  stripe_customer_id     TEXT UNIQUE,
+  stripe_subscription_id TEXT UNIQUE,
+  subscription_ends_at   TIMESTAMPTZ,
   created_at TIMESTAMP DEFAULT now(),
   updated_at TIMESTAMP DEFAULT now()
 );
@@ -255,6 +259,31 @@ CREATE TABLE IF NOT EXISTS public.push_subscriptions (
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user_id ON public.push_subscriptions(user_id);
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 
+-- Stripe fast-lookup indexes
+CREATE INDEX IF NOT EXISTS idx_profiles_stripe_customer
+  ON public.profiles(stripe_customer_id) WHERE stripe_customer_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_profiles_stripe_sub
+  ON public.profiles(stripe_subscription_id) WHERE stripe_subscription_id IS NOT NULL;
+
+-- ================================================================
+-- 14. SUBSCRIPTION_EVENTS TABLE (Stripe Webhook Audit Log)
+-- ================================================================
+CREATE TABLE IF NOT EXISTS public.subscription_events (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  stripe_event_id TEXT UNIQUE NOT NULL,
+  user_id         UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  event_type      TEXT NOT NULL,
+  status          TEXT,
+  amount_cents    INTEGER,
+  currency        TEXT DEFAULT 'eur',
+  raw_payload     JSONB,
+  processed_at    TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sub_events_user   ON public.subscription_events(user_id);
+CREATE INDEX IF NOT EXISTS idx_sub_events_type   ON public.subscription_events(event_type);
+CREATE INDEX IF NOT EXISTS idx_sub_events_stripe ON public.subscription_events(stripe_event_id);
+
 -- ================================================================
 -- HELPER FUNCTIONS (SECURITY DEFINER — bypasses RLS safely)
 -- ================================================================
@@ -353,6 +382,58 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ================================================================
+-- REALTIME: Full row data for DELETE events + publication setup
+-- ================================================================
+-- Without REPLICA IDENTITY FULL, Supabase Realtime only sends the
+-- primary key in DELETE payloads. FULL lets the client immediately
+-- clean up local state (e.g. remove the right caregiver by name).
+ALTER TABLE public.caregiver_requests REPLICA IDENTITY FULL;
+ALTER TABLE public.connections        REPLICA IDENTITY FULL;
+ALTER TABLE public.hub_requests       REPLICA IDENTITY FULL;
+ALTER TABLE public.user_notifications REPLICA IDENTITY FULL;
+
+-- Add tables to the Supabase Realtime publication (idempotent)
+DO $$
+DECLARE
+  t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['caregiver_requests','connections','hub_requests','user_notifications'] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND tablename = t
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+    END IF;
+  END LOOP;
+END;
+$$;
+
+-- ================================================================
+-- LICENSE COUNTER: keep pharmacies.used_licenses in sync
+-- ================================================================
+CREATE OR REPLACE FUNCTION public.sync_used_licenses()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  target_pharmacy_id UUID;
+BEGIN
+  target_pharmacy_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.pharmacy_id ELSE NEW.pharmacy_id END;
+  UPDATE public.pharmacies
+  SET used_licenses = (SELECT COUNT(*) FROM public.licenses WHERE pharmacy_id = target_pharmacy_id)
+  WHERE id = target_pharmacy_id;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_used_licenses ON public.licenses;
+CREATE TRIGGER trg_sync_used_licenses
+  AFTER INSERT OR DELETE ON public.licenses
+  FOR EACH ROW EXECUTE FUNCTION public.sync_used_licenses();
 
 -- ================================================================
 -- SCRIPT 1 COMPLETE ✓  Next: Run 02_ENABLE_RLS_POLICIES.sql
