@@ -41,21 +41,6 @@ const Profile: React.FC = () => {
   const [personalDataForm, setPersonalDataForm] = useState({ phone: '', deliveryAddress: '' });
   const [isSavingPersonalData, setIsSavingPersonalData] = useState(false);
 
-  // Handle Stripe Checkout return URLs (?checkout=success / ?checkout=cancelled)
-  React.useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const checkout = params.get('checkout');
-    if (checkout === 'success') {
-      window.history.replaceState({}, '', window.location.pathname);
-      setToast('Abbonamento attivato con successo! Benvenuto nel Caregiver Link.', 'success');
-      // Refresh data so subscription_status updates from the webhook
-      setTimeout(() => { usePharmaviaStore.getState().fetchInitialData(true); }, 2000);
-    } else if (checkout === 'cancelled') {
-      window.history.replaceState({}, '', window.location.pathname);
-      setToast('Pagamento annullato. Puoi riprovare quando vuoi.', 'info');
-    }
-  }, []);
-
   const handleDeleteAccount = async () => {
     setIsDeleting(true);
     const res = await deleteAccount();
@@ -352,6 +337,27 @@ const Profile: React.FC = () => {
                     </div>
                  </div>
                  <button onClick={() => setShowSubscriptionModal(true)} className="w-full py-4 bg-amber-500 text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-xl active:scale-95 transition-all">Sottoscrivi ora</button>
+                 {/* Verification fallback for users who paid but haven't seen the code yet */}
+                 <button
+                   onClick={async () => {
+                     setIsSubscribing(true);
+                     try {
+                       const { data, error } = await (await import('../supabaseClient')).supabase.functions.invoke('sync-subscription', { body: {} });
+                       if (!error && (data?.activated || data?.already_active)) {
+                         await usePharmaviaStore.getState().fetchInitialData(true);
+                         setToast('Abbonamento verificato e attivato! Controlla il tuo codice PV.', 'success');
+                       } else {
+                         setToast('Nessun abbonamento attivo trovato in Stripe. Completa prima il pagamento.', 'error');
+                       }
+                     } catch { setToast('Errore verifica. Riprova.', 'error'); }
+                     setIsSubscribing(false);
+                   }}
+                   disabled={isSubscribing}
+                   className={`w-full py-3 rounded-xl font-black text-[10px] uppercase tracking-widest border transition-all active:scale-95 flex items-center justify-center gap-2 ${settings.isDarkMode ? 'border-amber-500/20 text-amber-400' : 'border-amber-200 text-amber-600'}`}
+                 >
+                   {isSubscribing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                   Già pagato? Verifica abbonamento
+                 </button>
               </div>
            ) : (
               <div className="space-y-6">

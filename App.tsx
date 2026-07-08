@@ -212,6 +212,8 @@ const App: React.FC = () => {
   const [editMedId, setEditMedId] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(true);
   const [legalType, setLegalType] = useState<'privacy' | 'terms' | 'impressum' | 'accountDeletion'>('privacy');
+  // Stripe checkout return state
+  const [checkoutStatus, setCheckoutStatus] = useState<'idle' | 'verifying' | 'success' | 'error'>('idle');
 
 
   // Expose navigation to window for deep links from Profile
@@ -226,6 +228,80 @@ const App: React.FC = () => {
     // Failsafe: reset loading state on mount to prevent stuck UI
     usePharmaviaStore.setState({ isInitialDataLoading: false });
   }, []);
+
+  // ── Stripe Checkout return handler ────────────────────────────────────────
+  // This runs at the App level (not Profile) so it fires on ANY tab after
+  // Stripe redirects back. It calls sync-subscription immediately, then
+  // polls fetchInitialData until subscription_status becomes 'active'.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const checkout = params.get('checkout');
+    if (!checkout) return;
+    // Strip the params from the URL immediately so a refresh doesn't re-trigger
+    window.history.replaceState({}, '', window.location.pathname);
+
+    if (checkout === 'cancelled') {
+      setToast('Pagamento annullato. Puoi riprovare dal tuo Profilo.', 'info');
+      setActiveTab('profilo');
+      return;
+    }
+
+    if (checkout === 'success') {
+      setActiveTab('profilo');
+      setCheckoutStatus('verifying');
+
+      // Call sync-subscription Edge Function immediately — this is the reliable
+      // activation path that doesn't depend on the webhook arriving in time.
+      const activate = async () => {
+        try {
+          const { data, error } = await supabase.functions.invoke('sync-subscription', { body: {} });
+          if (!error && (data?.activated || data?.already_active)) {
+            // Refresh store state so patientCode and subscriptionStatus update
+            await usePharmaviaStore.getState().fetchInitialData(true);
+            setCheckoutStatus('success');
+            setToast('🎉 Abbonamento attivato! Il tuo codice PV è pronto nel Profilo.', 'success');
+            setTimeout(() => setCheckoutStatus('idle'), 3000);
+            return;
+          }
+          // If Edge Function not deployed yet (e.g. first deploy), fall back to polling
+          console.warn('[checkout] sync-subscription failed, falling back to polling:', error, data);
+        } catch (e) {
+          console.warn('[checkout] sync-subscription error, falling back to polling:', e);
+        }
+
+        // Fallback: poll fetchInitialData for up to 30s
+        let tries = 0;
+        const poll = setInterval(async () => {
+          tries++;
+          await usePharmaviaStore.getState().fetchInitialData(true);
+          const sub = usePharmaviaStore.getState().currentUser?.subscriptionStatus;
+          if (sub === 'active') {
+            clearInterval(poll);
+            setCheckoutStatus('success');
+            setToast('🎉 Abbonamento attivato! Il tuo codice PV è pronto nel Profilo.', 'success');
+            setTimeout(() => setCheckoutStatus('idle'), 3000);
+          } else if (tries >= 10) {
+            clearInterval(poll);
+            setCheckoutStatus('error');
+            setToast('Pagamento ricevuto ma attivazione in corso. Riapri l\'app tra 1 minuto.', 'info');
+          }
+        }, 3000);
+      };
+
+      // Wait until the user session is ready before calling the Edge Function
+      if (onboarded && currentUser?.id) {
+        activate();
+      } else {
+        // Session not ready — poll every 500ms for up to 5 seconds then call
+        let tries = 0;
+        const wait = setInterval(() => {
+          const s = usePharmaviaStore.getState();
+          if (s.onboarded && s.currentUser?.id) { clearInterval(wait); activate(); }
+          if (++tries > 10) clearInterval(wait);
+        }, 500);
+      }
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Invite / recovery link handler ────────────────────────────────────────
   // Supabase processes the URL tokens asynchronously (especially PKCE flow).
@@ -655,6 +731,17 @@ const App: React.FC = () => {
         }
       }}>
         <Toast />
+        
+        {/* Stripe checkout verifying overlay */}
+        {checkoutStatus === 'verifying' && (
+          <div className="fixed inset-0 z-[500] bg-black/80 backdrop-blur-md flex flex-col items-center justify-center space-y-6">
+            <Loader2 size={48} className="text-emerald-400 animate-spin" />
+            <div className="text-center space-y-2">
+              <p className="text-white font-black text-xl tracking-tight">Verifica pagamento...</p>
+              <p className="text-emerald-400/70 text-[11px] font-bold uppercase tracking-widest">Attivazione abbonamento in corso</p>
+            </div>
+          </div>
+        )}
         
         {supabaseOffline && (
           <div className="absolute top-4 left-4 right-4 z-50 bg-red-500 text-white rounded-xl py-3 px-4 shadow-xl flex items-center justify-between border border-red-600 animate-bounce">

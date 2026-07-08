@@ -73,7 +73,8 @@ serve(async (req) => {
       mode: 'subscription',
       payment_method_types: ['card'],  // Add 'paypal' when your Stripe account has it enabled
       line_items: [{ price: Deno.env.get('STRIPE_PRICE_ID')!, quantity: 1 }],
-      success_url: `${siteUrl}/?checkout=success`,
+      // {CHECKOUT_SESSION_ID} is a Stripe template variable replaced server-side
+      success_url: `${siteUrl}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${siteUrl}/?checkout=cancelled`,
       allow_promotion_codes: true,
       subscription_data: {

@@ -973,6 +973,20 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             set(state => ({ sentRequests: [...state.sentRequests.filter(r => r.id !== mapped.id), mapped] }));
           }
 
+          // Notify patient via push so they see the request even if the app is closed
+          supabase.functions.invoke('send-push', {
+            body: {
+              userId: patient.id,
+              title: 'Nuova Richiesta Caregiver 📨',
+              body: `${user.name} vuole assisterti come caregiver. Apri l'app per accettare o rifiutare.`,
+              notification: {
+                title: 'Nuova Richiesta Caregiver',
+                message: `${user.name} ha inviato una richiesta per assisterti. Vai su Profilo per rispondere.`,
+                type: 'system',
+              },
+            }
+          }).catch(() => {});
+
           // Background refresh — no loading flag set, so fetchInitialData can run freely
           get().fetchInitialData();
           return { success: true };
@@ -1037,10 +1051,29 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
       rejectRequest: async (reqId) => {
         // No isInitialDataLoading guard — same reasoning as approveRequest.
+        const req = get().requests.find(r => r.id === reqId);
         const { error } = await supabase.from('caregiver_requests').delete().eq('id', reqId);
         if (error) throw new Error(error.message);
         // Optimistic update
         set(state => ({ requests: state.requests.filter(r => r.id !== reqId) }));
+
+        // Notify caregiver that their request was rejected
+        if (req) {
+          const user = get().currentUser;
+          supabase.functions.invoke('send-push', {
+            body: {
+              userId: req.caregiverId,
+              title: 'Richiesta Rifiutata',
+              body: `${user?.name || 'Il paziente'} ha rifiutato la tua richiesta di connessione caregiver.`,
+              notification: {
+                title: 'Richiesta Caregiver Rifiutata',
+                message: `${user?.name || 'Il paziente'} ha rifiutato la tua richiesta. Puoi contattarlo direttamente per chiarimenti.`,
+                type: 'system',
+              },
+            }
+          }).catch(() => {});
+        }
+
         get().fetchInitialData();
       },
 
@@ -1990,6 +2023,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           times: m.times,
           remainingDoses: 30,
           totalDoses: 30,
+          lowStockThreshold: 5,
           addedBy: 'Farmacia'
         }));
 
