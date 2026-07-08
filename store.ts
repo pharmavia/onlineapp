@@ -1550,6 +1550,22 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         await supabase.from('hub_requests').insert({
           patient_id: user.id, patient_name: user.name, patient_email: user.email, pharmacy_id: id, status: 'pending'
         });
+        // Notify pharmacy admin via Edge Function (service-role, bypasses RLS)
+        const pharmacy = get().pharmacies.find(p => p.id === id);
+        if (pharmacy?.adminId) {
+          supabase.functions.invoke('send-push', {
+            body: {
+              userId: pharmacy.adminId,
+              title: 'Nuova Richiesta Hub',
+              body: `${user.name} vuole collegarsi al tuo hub`,
+              notification: {
+                title: 'Nuova Richiesta Hub',
+                message: `${user.name} (${user.email}) ha richiesto l'accesso all'hub.`,
+                type: 'system',
+              },
+            }
+          }).catch(() => {});
+        }
         await get().fetchInitialData();
       },
       unlinkPharmacy: async () => {

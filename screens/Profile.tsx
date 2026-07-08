@@ -198,7 +198,7 @@ const Profile: React.FC = () => {
                <Mail size={12} className="shrink-0" />
                <p className="text-[10px] font-bold uppercase tracking-widest truncate">{currentUser?.email}</p>
             </div>
-            {linkedPharmacy && (
+            {linkedPharmacy ? (
               <div 
                 onClick={() => setConfirmingDisconnect(true)}
                 className={`mt-3 inline-flex items-center space-x-2 px-3 py-1.5 rounded-lg border transition-all cursor-pointer ${settings.isDarkMode ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : 'bg-emerald-50 border-emerald-100 text-emerald-600'}`}
@@ -207,7 +207,16 @@ const Profile: React.FC = () => {
                 <span className="text-[9px] font-black uppercase tracking-wider truncate max-w-[120px]">{linkedPharmacy.name}</span>
                 {pendingDisconnection ? <RefreshCw size={10} className="animate-spin" /> : <ChevronRight size={10} />}
               </div>
-            )}
+            ) : isPatient ? (
+              <button
+                onClick={() => (window as any).navigateTo?.('farmacie')}
+                className={`mt-3 inline-flex items-center space-x-2 px-3 py-1.5 rounded-lg border transition-all active:scale-95 ${settings.isDarkMode ? 'bg-amber-500/10 border-amber-500/20 text-amber-400' : 'bg-amber-50 border-amber-200 text-amber-600'}`}
+              >
+                <ShoppingBag size={14} />
+                <span className="text-[9px] font-black uppercase tracking-wider">Connetti Hub</span>
+                <ChevronRight size={10} />
+              </button>
+            ) : null}
           </div>
         </div>
         

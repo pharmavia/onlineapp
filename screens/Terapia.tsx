@@ -230,12 +230,22 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
            <CheckCircle2 size={18} className="text-emerald-500 opacity-40 shrink-0 group-hover:opacity-100 transition-opacity" />
         </div>
       ) : showHubInfo && (
-        <div className={`p-4 rounded-2xl border flex items-center justify-between shadow-sm animate-in slide-in-from-top duration-500 ${settings.isDarkMode ? 'bg-amber-500/5 border-amber-500/20' : 'bg-amber-50 border-amber-200'}`}>
-           <div className="flex items-center space-x-3">
-              <ShieldAlert size={18} className="text-amber-500 shrink-0" />
-              <p className={`text-[10px] font-bold leading-tight ${settings.isDarkMode ? 'text-amber-500/60' : 'text-amber-700'}`}>Attiva il ritiro smart in farmacia per saltare la coda.</p>
+        <div className={`p-4 rounded-2xl border shadow-sm animate-in slide-in-from-top duration-500 ${settings.isDarkMode ? 'bg-amber-500/5 border-amber-500/20' : 'bg-amber-50 border-amber-200'}`}>
+           <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center space-x-3 flex-1 min-w-0">
+                 <ShieldAlert size={18} className="text-amber-500 shrink-0" />
+                 <p className={`text-[10px] font-bold leading-tight ${settings.isDarkMode ? 'text-amber-500/60' : 'text-amber-700'}`}>Attiva il ritiro smart in farmacia per saltare la coda.</p>
+              </div>
+              <div className="flex items-center space-x-2 shrink-0">
+                 <button
+                   onClick={() => (window as any).navigateTo?.('farmacie')}
+                   className="px-3 py-1.5 bg-amber-500 text-white text-[9px] font-black uppercase tracking-wider rounded-lg active:scale-95 transition-all whitespace-nowrap"
+                 >
+                   Trova Hub
+                 </button>
+                 <button onClick={() => setShowHubInfo(false)} className="p-1.5 hover:bg-amber-500/10 rounded-lg transition-colors"><X size={13} className="text-amber-500/40" /></button>
+              </div>
            </div>
-           <button onClick={() => setShowHubInfo(false)} className="p-2 hover:bg-amber-500/10 rounded-lg transition-colors"><X size={14} className="text-amber-500/30" /></button>
         </div>
       )}
 

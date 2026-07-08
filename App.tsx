@@ -444,6 +444,11 @@ const App: React.FC = () => {
           .finally(() => {
             clearTimeout(failsafe);
             setIsSyncing(false);
+            // Auto-register patients for background push notifications
+            const role = usePharmaviaStore.getState().currentUser?.role;
+            if (role === UserRole.BASE_PATIENT || role === UserRole.HUB_PATIENT) {
+              usePharmaviaStore.getState().subscribeToPush();
+            }
           });
         return () => { cleanup && cleanup(); clearTimeout(failsafe); };
       }
@@ -612,6 +617,11 @@ const App: React.FC = () => {
             case 'profilo': return (
               <ScreenErrorBoundary screenName="Profilo" onReset={() => setActiveTab('oggi')}>
                 <Profile />
+              </ScreenErrorBoundary>
+            );
+            case 'farmacie': return (
+              <ScreenErrorBoundary screenName="Farmacie" onReset={() => setActiveTab('oggi')}>
+                <Farmacie />
               </ScreenErrorBoundary>
             );
             case 'support': return <Support onBack={() => setActiveTab(currentUser?.id ? 'profilo' : 'oggi')} />;
