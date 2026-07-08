@@ -41,6 +41,21 @@ const Profile: React.FC = () => {
   const [personalDataForm, setPersonalDataForm] = useState({ phone: '', deliveryAddress: '' });
   const [isSavingPersonalData, setIsSavingPersonalData] = useState(false);
 
+  // Handle Stripe Checkout return URLs (?checkout=success / ?checkout=cancelled)
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const checkout = params.get('checkout');
+    if (checkout === 'success') {
+      window.history.replaceState({}, '', window.location.pathname);
+      setToast('Abbonamento attivato con successo! Benvenuto nel Caregiver Link.', 'success');
+      // Refresh data so subscription_status updates from the webhook
+      setTimeout(() => { usePharmaviaStore.getState().fetchInitialData(true); }, 2000);
+    } else if (checkout === 'cancelled') {
+      window.history.replaceState({}, '', window.location.pathname);
+      setToast('Pagamento annullato. Puoi riprovare quando vuoi.', 'info');
+    }
+  }, []);
+
   const handleDeleteAccount = async () => {
     setIsDeleting(true);
     const res = await deleteAccount();

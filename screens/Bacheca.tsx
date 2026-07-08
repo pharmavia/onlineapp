@@ -11,8 +11,10 @@ import { format } from 'date-fns';
 
 const Bacheca: React.FC = () => {
   const { 
-    currentUser, settings, offers, pharmacies
+    currentUser, settings, offers, pharmacies, connections, registeredUsers, patientLicenses
   } = usePharmaviaStore();
+  
+  const isCaregiver = currentUser?.role === UserRole.CAREGIVER;
   
   const [searchTerm, setSearchTerm] = useState('');
   const [userCoords, setUserCoords] = useState<{lat: number, lng: number} | null>(null);
@@ -25,6 +27,21 @@ const Bacheca: React.FC = () => {
 
   const [isListView, setIsListView] = useState(true);
   const toggleView = () => setIsListView(v => !v);
+
+  // Pharmacy IDs the current user (or their patients if caregiver) has private access to
+  const accessiblePrivatePharmacyIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (currentUser?.pharmacyId) ids.add(currentUser.pharmacyId);
+    if (isCaregiver) {
+      const connectedPatientIds = connections
+        .filter(c => c.caregiverId === currentUser?.id)
+        .map(c => c.patientId);
+      registeredUsers
+        .filter(u => connectedPatientIds.includes(u.id) && u.pharmacyId)
+        .forEach(u => ids.add(u.pharmacyId!));
+    }
+    return ids;
+  }, [currentUser, isCaregiver, connections, registeredUsers]);
   
   const mapRef = useRef<any>(null);
   const markersLayerRef = useRef<any>(null);
@@ -238,7 +255,10 @@ const Bacheca: React.FC = () => {
         if (!ph || ph.isArchived || ph.status === 'suspended') return false;
 
         if (o.isPrivate) {
-           return currentUser?.pharmacyId === o.pharmacyId;
+          // Show private offers only to users with access:
+          // - patients whose hub posted it
+          // - caregivers whose connected patients belong to that hub
+          return accessiblePrivatePharmacyIds.has(o.pharmacyId);
         }
 
         const matchesSearch = o.title.toLowerCase().includes(searchTerm.toLowerCase()) || 

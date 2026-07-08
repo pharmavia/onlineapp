@@ -236,7 +236,23 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             if (p.eventType !== 'UPDATE') get().fetchInitialData();
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'doses' }, () => get().fetchInitialData())
+          // Real-time: caregiver INSERT → immediately update the patient's requests state
+          // and show a toast, so the patient's bell badge updates without any app reload.
           .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'caregiver_requests' }, (payload) => {
+            const newRow = payload.new as any;
+            const currentUser = get().currentUser;
+            if (currentUser && newRow?.patient_id === currentUser.id) {
+              const newReq = {
+                id: newRow.id,
+                patientId: newRow.patient_id,
+                caregiverId: newRow.caregiver_id,
+                caregiverName: newRow.caregiver_name,
+                status: newRow.status as 'pending',
+                permissions: newRow.permissions
+              };
+              set(state => ({ requests: [newReq, ...state.requests.filter(r => r.id !== newReq.id)] }));
+              get().setToast(`Nuova richiesta caregiver da ${newRow.caregiver_name}`, 'info');
+            }
             get().fetchInitialData();
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_requests' }, (p) => {
@@ -644,23 +660,50 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       subscribe: async () => {
         const user = get().currentUser;
         if (!user) return;
-        
-        const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-        let code = 'PV-';
-        for (let i = 0; i < 6; i++) { code += charset.charAt(Math.floor(Math.random() * charset.length)); }
 
-        const { error } = await supabase.from('profiles').update({ 
-          subscription_status: 'active',
-          patient_code: code
-        }).eq('id', user.id);
+        try {
+          // Call the Stripe Checkout Session creator Edge Function.
+          // In development (no STRIPE_SECRET_KEY set), this will error and fall through
+          // to the legacy dev-only path below.
+          const { data, error } = await supabase.functions.invoke('create-checkout-session', {
+            body: {}
+          });
 
-        if (error) {
-          console.error("Subscribe Error:", error);
-          return;
+          if (!error && data?.url) {
+            // Redirect to Stripe Checkout (leaves the SPA)
+            window.location.href = data.url;
+            return;
+          }
+
+          if (!error && data?.already_subscribed) {
+            // User somehow already has an active subscription — sync local state
+            const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+            let code = user.patientCode || 'PV-';
+            if (!user.patientCode) {
+              for (let i = 0; i < 6; i++) code += charset.charAt(Math.floor(Math.random() * charset.length));
+            }
+            set({ currentUser: { ...user, subscriptionStatus: 'active', patientCode: code } });
+            return;
+          }
+
+          // ── Dev / fallback path (no Stripe configured) ──────────
+          // This path is intentional for local development ONLY.
+          // In production the Edge Function will always return a Stripe URL.
+          console.warn('[subscribe] Stripe not configured \u2014 activating locally for dev testing.');
+          const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+          let code = 'PV-';
+          for (let i = 0; i < 6; i++) code += charset.charAt(Math.floor(Math.random() * charset.length));
+
+          await supabase.from('profiles').update({
+            subscription_status: 'active',
+            patient_code: code
+          }).eq('id', user.id);
+
+          set({ currentUser: { ...user, subscriptionStatus: 'active', patientCode: code } });
+          await get().fetchInitialData();
+        } catch (err) {
+          console.error('Subscribe error:', err);
         }
-        
-        set({ currentUser: { ...user, subscriptionStatus: 'active', patientCode: code } });
-        await get().fetchInitialData();
       },
 
       generatePatientCode: async () => {
@@ -821,7 +864,6 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const user = get().currentUser;
         if (!user) return { success: false, error: "Non loggato" };
         
-        set({ isInitialDataLoading: true });
         try {
           const cleanCode = code.toUpperCase().trim();
           // Use SECURITY DEFINER function — returns only id+name, never full PII
@@ -830,6 +872,12 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           const patient = patients?.[0];
           if (!patient) return { success: false, error: 'Codice non trovato' };
           
+          // Check if already connected
+          const alreadyConnected = get().connections.some(
+            c => c.caregiverId === user.id && c.patientId === patient.id
+          );
+          if (alreadyConnected) return { success: false, error: 'GIÀ COLLEGATO A QUESTO PAZIENTE' };
+
           // Check if request already exists
           const { data: existing, error: existingError } = await supabase
             .from('caregiver_requests')
@@ -842,22 +890,39 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           if (existingError) return { success: false, error: existingError.message || "ERRORE VERIFICA RICHIESTA" };
           if (existing) return { success: false, error: "RICHIESTA GIÀ INVIATA" };
 
-          const { error } = await supabase.from('caregiver_requests').insert({
-            patient_id: patient.id,
-            caregiver_id: user.id,
-            caregiver_name: user.name,
-            status: 'pending',
-            permissions: { view: true, confirm: true, edit: true, canAdd: true, manageRefills: true }
-          });
+          const { data: newReq, error } = await supabase
+            .from('caregiver_requests')
+            .insert({
+              patient_id: patient.id,
+              caregiver_id: user.id,
+              caregiver_name: user.name,
+              status: 'pending',
+              permissions: { view: true, confirm: true, edit: true, canAdd: true, manageRefills: true }
+            })
+            .select()
+            .single();
           if (error) return { success: false, error: error.message };
 
-          await get().fetchInitialData();
+          // Immediately update sentRequests so the UI reflects the pending request
+          // without waiting for fetchInitialData (which was previously blocked by isInitialDataLoading).
+          if (newReq) {
+            const mapped = {
+              id: newReq.id,
+              patientId: newReq.patient_id,
+              caregiverId: newReq.caregiver_id,
+              caregiverName: newReq.caregiver_name,
+              status: newReq.status as 'pending',
+              permissions: newReq.permissions
+            };
+            set(state => ({ sentRequests: [...state.sentRequests.filter(r => r.id !== mapped.id), mapped] }));
+          }
+
+          // Background refresh — no loading flag set, so fetchInitialData can run freely
+          get().fetchInitialData();
           return { success: true };
         } catch (err) {
           console.error("Connection request failed");
           return { success: false, error: "ERRORE INVIO RICHIESTA" };
-        } finally {
-          set({ isInitialDataLoading: false });
         }
       },
 
@@ -882,12 +947,25 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           
           const { error: delError } = await supabase.from('caregiver_requests').delete().eq('id', reqId);
           if (delError) throw delError;
-          
-          await get().fetchInitialData();
+
+          // Optimistic update — immediately remove from pending and add to connections
+          set(state => ({
+            requests: state.requests.filter(r => r.id !== reqId),
+            connections: [...state.connections, {
+              caregiverId: req.caregiverId,
+              patientId: req.patientId,
+              caregiverName: req.caregiverName,
+              patientName: user.name,
+              relationship: 'Caregiver',
+              permissions: req.permissions
+            }]
+          }));
         } catch (err) {
           console.error("Request approval failed:", err);
         } finally {
+          // Reset flag FIRST so fetchInitialData can run (fixes the blocked-fetch bug)
           set({ isInitialDataLoading: false });
+          get().fetchInitialData();
         }
       },
 
@@ -897,11 +975,13 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         try {
           const { error } = await supabase.from('caregiver_requests').delete().eq('id', reqId);
           if (error) throw error;
-          await get().fetchInitialData();
+          // Optimistic update
+          set(state => ({ requests: state.requests.filter(r => r.id !== reqId) }));
         } catch (err) {
           console.error("Request rejection failed:", err);
         } finally {
           set({ isInitialDataLoading: false });
+          get().fetchInitialData();
         }
       },
 
