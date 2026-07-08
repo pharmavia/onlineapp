@@ -545,7 +545,55 @@ const PharmacyDashboard: React.FC = () => {
                         />
                       </div>
 
-                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                      {/* Mobile patient cards */}
+                      <div className="md:hidden space-y-3">
+                        {myPatients.filter(u => u.name.toLowerCase().includes(licenseSearch.toLowerCase()) || u.email.toLowerCase().includes(licenseSearch.toLowerCase())).map(u => {
+                          const lic = myActiveLicenses.find(l => l.patientEmail.toLowerCase() === u.email.toLowerCase());
+                          const isProvisioned = u.registrationStatus === 'provisioned';
+                          return (
+                            <div key={u.id} className={`rounded-2xl border p-4 space-y-3 shadow-sm ${settings.isDarkMode ? 'bg-brand-dark border-emerald-500/10' : 'bg-white border-slate-200'}`}>
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center space-x-3 min-w-0">
+                                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${isProvisioned ? 'bg-brand-warning/10 text-brand-warning' : 'bg-emerald-100 text-emerald-600'}`}>{u.name.charAt(0)}</div>
+                                  <div className="min-w-0">
+                                    <p className={`font-bold text-sm leading-tight truncate ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{u.name}</p>
+                                    <p className={`text-[11px] truncate ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>{u.email}</p>
+                                    {u.phone && <p className={`text-[10px] mt-0.5 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-300'}`}>{u.phone}</p>}
+                                  </div>
+                                </div>
+                                {isProvisioned ? (
+                                  <span className="shrink-0 flex items-center space-x-1 px-2.5 py-1 bg-brand-warning/5 text-brand-warning rounded-full border border-brand-warning/10 text-[9px] font-black uppercase"><Clock size={10} className="mr-1 animate-pulse" />In Attesa</span>
+                                ) : (
+                                  <span className="shrink-0 flex items-center space-x-1 px-2.5 py-1 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100 text-[9px] font-black uppercase"><ShieldCheck size={10} className="mr-1" />Attivo</span>
+                                )}
+                              </div>
+                              <div className="flex gap-2">
+                                <button
+                                  onClick={() => { setEditingPatientId(u.id); setEditPatientForm({ phone: u.phone || '', loyaltyCardNumber: u.loyaltyCardNumber || '' }); }}
+                                  className={`flex-1 py-2.5 rounded-xl font-bold text-[11px] uppercase flex items-center justify-center gap-2 active:scale-95 transition-all border ${settings.isDarkMode ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-50 text-slate-500 border-slate-200'}`}
+                                >
+                                  <Edit2 size={14} /> Modifica
+                                </button>
+                                <button
+                                  onClick={async () => { if (lic) { const res = await revokeLicense(lic.id); if (!res.success) setToast(res.error || 'Errore', 'error'); } }}
+                                  className="flex-1 py-2.5 bg-rose-50 text-rose-500 border border-rose-100 rounded-xl font-bold text-[11px] uppercase flex items-center justify-center gap-2 active:scale-95 transition-all"
+                                >
+                                  <UserMinus size={14} /> Scollega
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {myPatients.length === 0 && (
+                          <div className={`py-16 text-center rounded-2xl ${settings.isDarkMode ? 'bg-slate-900' : 'bg-white border border-slate-200'}`}>
+                            <Users size={32} className="mx-auto mb-3 opacity-20" />
+                            <p className="font-black uppercase text-[10px] opacity-20">Nessun paziente nel CRM</p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Desktop patient table */}
+                      <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
                          <table className="w-full text-left">
                             <thead className="bg-slate-50 border-b border-slate-200">
                                <tr>
@@ -782,7 +830,33 @@ const PharmacyDashboard: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                    {/* Mobile archive cards */}
+                    <div className="md:hidden space-y-3">
+                      {archivedRefills.map(ref => (
+                        <div key={ref.id} className={`rounded-2xl border p-4 space-y-2 shadow-sm ${settings.isDarkMode ? 'bg-slate-900 border-emerald-500/10' : 'bg-white border-slate-200'}`}>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <p className={`font-bold text-sm ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{ref.patientName}</p>
+                              <p className="text-emerald-600 font-semibold text-sm mt-0.5">{ref.medicationName}</p>
+                              {ref.dosage && <p className={`text-xs mt-0.5 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>{ref.dosage}</p>}
+                              <p className={`text-[10px] font-semibold mt-1.5 ${settings.isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>{format(ref.timestamp, 'dd/MM/yyyy HH:mm')}</p>
+                            </div>
+                            <span className={`shrink-0 px-2.5 py-1 rounded-full text-[8px] font-black uppercase ${ref.status === 'CANCELLED' ? 'bg-rose-100 text-rose-500' : ref.status === 'DELIVERED' ? 'bg-blue-100 text-blue-500' : 'bg-slate-100 text-slate-500'}`}>
+                              {ref.status === 'CANCELLED' ? 'Annullato' : ref.status === 'DELIVERED' ? 'Consegnato' : 'Ritirato'}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                      {archivedRefills.length === 0 && (
+                        <div className={`py-16 text-center rounded-2xl ${settings.isDarkMode ? 'bg-slate-900' : 'bg-white border border-slate-200'}`}>
+                          <Package size={32} className="mx-auto mb-3 opacity-20" />
+                          <p className="font-black uppercase text-[10px] opacity-20">Nessun refill in archivio</p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Desktop archive table */}
+                    <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
                       <table className="w-full text-left">
                         <thead className="bg-slate-50 border-b border-slate-200">
                           <tr>

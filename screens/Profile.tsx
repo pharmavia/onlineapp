@@ -441,11 +441,7 @@ const Profile: React.FC = () => {
         </div>
         
         <SettingRow icon={SunMoon} label={settings.language === 'IT' ? 'Modalità Scura' : 'Dark Mode'} value={settings.isDarkMode} onClick={toggleTheme} isDarkMode={settings.isDarkMode} />
-        <SettingRow icon={Activity} label={settings.language === 'IT' ? 'Vista Lista (Veloce)' : 'List View (Fast)'} value={settings.isListView} onClick={() => toggleSetting('isListView')} isDarkMode={settings.isDarkMode} />
-        <SettingRow icon={Volume2} label={settings.language === 'IT' ? 'Sintesi Vocale' : 'Voice Synthesis'} value={settings.ttsEnabled} onClick={() => toggleSetting('ttsEnabled')} isDarkMode={settings.isDarkMode} />
         <SettingRow icon={Languages} label={settings.language === 'IT' ? 'Lingua: Italiano' : 'Language: English'} value={settings.language === 'EN'} onClick={() => updateSettings({ language: settings.language === 'IT' ? 'EN' : 'IT' })} isDarkMode={settings.isDarkMode} />
-        <SettingRow icon={Edit3} label={settings.language === 'IT' ? 'Testo Grande' : 'Large Text'} value={settings.largeText} onClick={() => toggleSetting('largeText')} isDarkMode={settings.isDarkMode} />
-        <SettingRow icon={RefreshCw} label={settings.language === 'IT' ? 'Ripristina Tour Iniziale' : 'Reset Initial Tour'} value={false} onClick={() => updateShowIntro(true)} isDarkMode={settings.isDarkMode} />
       </section>
 
       <section className={`rounded-2xl border overflow-hidden ${rowBg} shadow-xl`}>
