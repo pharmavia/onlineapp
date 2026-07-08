@@ -22,6 +22,16 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  // Separate dosage qty/unit state to avoid number-input keyboard issues on iOS
+  const [dosageQty, setDosageQty] = useState(1);
+  const [dosageUnit, setDosageUnit] = useState('compressa');
+
+  const syncDosage = (qty: number, unit: string) => {
+    setFormData(prev => ({ ...prev, dosage: `${qty} ${unit}` }));
+  };
+  const incDosage = () => { const n = Math.min(dosageQty + 0.5, 20); setDosageQty(n); syncDosage(n, dosageUnit); };
+  const decDosage = () => { const n = Math.max(dosageQty - 0.5, 0.5); setDosageQty(n); syncDosage(n, dosageUnit); };
+
   const isCaregiver = currentUser?.role === UserRole.CAREGIVER;
   const targetPatientId = isCaregiver ? activePatientId : (currentUser?.id || '');
   const targetPatient = registeredUsers.find(u => u.id === targetPatientId) || currentUser;
@@ -49,14 +59,21 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
       const medToEdit = medications.find(m => m.id === editMedicationId);
       if (medToEdit) { 
         const { id, ...rest } = medToEdit; 
-        setFormData({ ...rest, patientId: targetPatientId }); 
+        setFormData({ ...rest, patientId: targetPatientId });
+        // Parse existing dosage string (e.g. "1 compressa") into qty + unit
+        const parts = (rest.dosage || '1 compressa').split(' ');
+        const qty = parseFloat(parts[0]) || 1;
+        const unit = parts.slice(1).join(' ') || 'compressa';
+        setDosageQty(qty);
+        setDosageUnit(unit);
       }
     } else {
       setFormData(prev => ({ 
         ...prev, 
         patientId: targetPatientId || '', 
         addedBy: currentUser?.id || '',
-        preferredPharmacyId: isHubPatient ? userHubId || '' : '' 
+        preferredPharmacyId: isHubPatient ? userHubId || '' : '',
+        dosage: `${dosageQty} ${dosageUnit}`,
       }));
     }
   }, [editMedicationId, medications, targetPatientId, isHubPatient, userHubId, currentUser]);
@@ -116,109 +133,117 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
   const modalBg = settings.isDarkMode ? 'bg-[#041a11]' : 'bg-[#f8fafc]';
 
   return (
-    <div className={`h-full flex flex-col pb-12 animate-in slide-in-from-bottom duration-500 ${modalBg}`}>
-      <header className="flex justify-between items-center p-8">
+    <div className={`h-full flex flex-col animate-in slide-in-from-bottom duration-500 ${modalBg}`}>
+      <header className="flex justify-between items-center px-6 py-5 shrink-0">
         <div>
-          <h1 className={`text-3xl font-black tracking-tight ${textColor} leading-none`}>Configura</h1>
-          <p className="text-[10px] font-black uppercase text-emerald-500 tracking-widest mt-2">STEP {step} DI 2</p>
+          <h1 className={`text-2xl font-black tracking-tight ${textColor} leading-none`}>Configura</h1>
+          <p className="text-[10px] font-black uppercase text-emerald-500 tracking-widest mt-1.5">STEP {step} DI 2</p>
         </div>
-        <button onClick={onClose} className={`p-3 rounded-md active:scale-90 transition-all ${settings.isDarkMode ? 'bg-[#082b1d] text-emerald-500' : 'bg-slate-100 text-slate-400'}`}><X size={24} strokeWidth={3} /></button>
+        <button onClick={onClose} className={`p-3 rounded-xl active:scale-90 transition-all ${settings.isDarkMode ? 'bg-[#082b1d] text-emerald-500' : 'bg-slate-100 text-slate-400'}`}><X size={22} strokeWidth={3} /></button>
       </header>
 
-      <div className="flex-1 space-y-8 overflow-y-auto no-scrollbar px-8">
+      {/* Scrollable content */}
+      <div className="flex-1 overflow-y-auto no-scrollbar px-6 pb-4">
         {saveError && (
-          <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-md text-red-500 text-[10px] font-black uppercase text-center animate-pulse">
+          <div className="mb-4 p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-500 text-[10px] font-black uppercase text-center animate-pulse">
             {saveError}
           </div>
         )}
 
         {step === 1 ? (
-          <div className="space-y-6">
-            <div className="space-y-3 relative">
-              <div className="flex justify-between items-center px-1">
-                <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/50">Nome Farmaco</label>
-              </div>
-              <div className="relative">
-                <input 
-                  type="text" 
-                  value={formData.name} 
-                  onChange={e => setFormData({...formData, name: e.target.value})} 
-                  placeholder="Scrivi qui..." 
-                  className={`w-full p-5 rounded-md border-2 font-black text-lg outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`} 
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-5">
-                <div className="space-y-2">
-                   <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/50 px-1">Dosaggio per Assunzione</label>
-                   <div className="flex gap-3">
-                     <input
-                       type="number"
-                       min="0.25"
-                       step="0.25"
-                       value={formData.dosage.replace(/[^0-9.]/g, '') || ''}
-                       onChange={e => {
-                         const num = e.target.value;
-                         const unit = formData.dosage.replace(/[0-9.]+\s*/, '').trim() || 'compressa';
-                         setFormData({ ...formData, dosage: num ? `${num} ${unit}` : '' });
-                       }}
-                       placeholder="1"
-                       className={`w-24 p-5 rounded-md border-2 font-black text-xl text-center outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
-                     />
-                     <select
-                       value={formData.dosage.replace(/[0-9.]+\s*/, '').trim() || 'compressa'}
-                       onChange={e => {
-                         const num = formData.dosage.replace(/[^0-9.]/g, '') || '1';
-                         setFormData({ ...formData, dosage: `${num} ${e.target.value}` });
-                       }}
-                       className={`flex-1 p-5 rounded-md border-2 font-bold text-sm outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
-                     >
-                       <option value="compressa">Compressa / Pillola</option>
-                       <option value="capsule">Capsule</option>
-                       <option value="gocce">Gocce</option>
-                       <option value="ml">ml</option>
-                       <option value="mg">mg</option>
-                       <option value="UI">UI (Unità Internazionali)</option>
-                       <option value="bustine">Bustine</option>
-                       <option value="cerotto">Cerotto</option>
-                       <option value="spray">Spray</option>
-                     </select>
-                   </div>
-                </div>
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center px-1">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/50">Note</label>
+          <div className="space-y-5">
+            {/* Medication name */}
+            <div className="space-y-2">
+              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Nome Farmaco</label>
+              <input 
+                type="text" 
+                value={formData.name} 
+                onChange={e => setFormData({...formData, name: e.target.value})} 
+                placeholder="Es: Paracetamolo, Aspirina..." 
+                className={`w-full p-4 rounded-xl border-2 font-black text-base outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`} 
+              />
+            </div>
+
+            {/* Dosage — stepper + unit, NO keyboard */}
+            <div className="space-y-2">
+              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Dosaggio per Assunzione</label>
+              <div className="flex gap-3 items-stretch">
+                {/* Stepper — no text input, no keyboard */}
+                <div className={`flex items-center rounded-xl border-2 overflow-hidden shrink-0 ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d]' : 'border-slate-200 bg-white'}`}>
+                  <button
+                    type="button"
+                    onPointerDown={e => { e.preventDefault(); decDosage(); }}
+                    className={`w-11 h-full flex items-center justify-center text-xl font-black transition-colors active:bg-emerald-500/10 select-none ${settings.isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}
+                  >−</button>
+                  <div className={`w-14 text-center py-4 text-xl font-black border-x-2 ${settings.isDarkMode ? 'border-[#082b1d] text-white' : 'border-slate-200 text-slate-900'}`}>
+                    {dosageQty % 1 === 0 ? dosageQty : dosageQty.toFixed(1)}
                   </div>
-                  <textarea value={formData.instructions} onChange={e => setFormData({...formData, instructions: e.target.value})} placeholder="Note per l'assunzione..." className={`w-full p-5 rounded-md border-2 font-bold text-sm outline-none focus:border-emerald-500 transition-all min-h-[120px] resize-none ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`} />
+                  <button
+                    type="button"
+                    onPointerDown={e => { e.preventDefault(); incDosage(); }}
+                    className={`w-11 h-full flex items-center justify-center text-xl font-black transition-colors active:bg-emerald-500/10 select-none ${settings.isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}
+                  >+</button>
                 </div>
+                {/* Unit dropdown */}
+                <select
+                  value={dosageUnit}
+                  onChange={e => { setDosageUnit(e.target.value); syncDosage(dosageQty, e.target.value); }}
+                  className={`flex-1 p-4 rounded-xl border-2 font-bold text-sm outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
+                >
+                  <option value="compressa">Compressa / Pillola</option>
+                  <option value="capsule">Capsule</option>
+                  <option value="gocce">Gocce</option>
+                  <option value="ml">ml</option>
+                  <option value="mg">mg</option>
+                  <option value="UI">UI (Unità Int.)</option>
+                  <option value="bustine">Bustine</option>
+                  <option value="cerotto">Cerotto</option>
+                  <option value="spray">Spray</option>
+                </select>
               </div>
             </div>
 
+            {/* Notes */}
+            <div className="space-y-2">
+              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Note (opzionale)</label>
+              <textarea
+                value={formData.instructions}
+                onChange={e => setFormData({...formData, instructions: e.target.value})}
+                placeholder="Note per l'assunzione..."
+                rows={3}
+                className={`w-full p-4 rounded-xl border-2 font-bold text-sm outline-none focus:border-emerald-500 transition-all resize-none ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
+              />
+            </div>
+
+            {/* Hub partner toggle */}
             {isHubPatient && userHub && (
-              <button onClick={() => setFormData({ ...formData, preferredPharmacyId: formData.preferredPharmacyId ? '' : userHubId! })} className={`w-full p-5 rounded-md border-2 flex items-center justify-between transition-all ${formData.preferredPharmacyId ? 'bg-emerald-500/10 border-emerald-500' : settings.isDarkMode ? 'bg-[#02140d] border-[#082b1d] opacity-40' : 'bg-slate-50 border-slate-200 opacity-40'}`}>
-                <div className="flex items-center space-x-4">
-                  <div className={`w-10 h-10 rounded-md flex items-center justify-center ${formData.preferredPharmacyId ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' : 'bg-emerald-950 text-emerald-500/30'}`}><ShoppingBag size={18} /></div>
-                  <div className="text-left"><h4 className={`font-black text-xs leading-none ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Partner: {userHub.name}</h4></div>
+              <button
+                type="button"
+                onClick={() => setFormData({ ...formData, preferredPharmacyId: formData.preferredPharmacyId ? '' : userHubId! })}
+                className={`w-full p-4 rounded-xl border-2 flex items-center justify-between transition-all ${formData.preferredPharmacyId ? 'bg-emerald-500/10 border-emerald-500' : settings.isDarkMode ? 'bg-[#02140d] border-[#082b1d] opacity-50' : 'bg-slate-50 border-slate-200 opacity-50'}`}
+              >
+                <div className="flex items-center space-x-3">
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${formData.preferredPharmacyId ? 'bg-emerald-500 text-white' : 'bg-emerald-950 text-emerald-500/30'}`}><ShoppingBag size={16} /></div>
+                  <span className={`font-black text-sm ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Partner: {userHub.name}</span>
                 </div>
                 <Check size={16} className={formData.preferredPharmacyId ? 'text-emerald-500' : 'text-transparent'} strokeWidth={4} />
               </button>
             )}
-
-            <button disabled={!formData.name || !formData.dosage} onClick={() => setStep(2)} className="w-full py-6 bg-emerald-500 text-white rounded-md font-black text-lg flex items-center justify-center space-x-3 shadow-xl active:scale-95 disabled:opacity-20 transition-all">
-              <span>Continua</span><ChevronRight size={20} />
-            </button>
           </div>
         ) : (
-          <div className="space-y-8 animate-in slide-in-from-right duration-300">
-            <div className="space-y-4">
-               <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/50 px-1">Giorni di Assunzione</label>
-               <div className="flex justify-between">
+          <div className="space-y-6 animate-in slide-in-from-right duration-300">
+            {/* Days */}
+            <div className="space-y-3">
+               <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Giorni di Assunzione</label>
+               <div className="flex justify-between gap-1">
                   {DAYS_OF_WEEK.map(day => {
                     const isSelected = formData.days?.includes(day);
                     return (
                       <button 
                         key={day}
+                        type="button"
                         onClick={() => toggleDay(day)}
-                        className={`w-10 h-10 rounded-md font-black text-[10px] uppercase transition-all flex items-center justify-center border ${isSelected ? 'bg-emerald-500 text-white border-emerald-400' : settings.isDarkMode ? 'bg-[#02140d] text-emerald-500/30 border-[#082b1d]' : 'bg-slate-50 text-slate-400 border-slate-200'}`}
+                        className={`flex-1 h-10 rounded-xl font-black text-[10px] uppercase transition-all flex items-center justify-center border ${isSelected ? 'bg-emerald-500 text-white border-emerald-400 shadow-sm' : settings.isDarkMode ? 'bg-[#02140d] text-emerald-500/30 border-[#082b1d]' : 'bg-slate-50 text-slate-400 border-slate-200'}`}
                       >
                         {day.charAt(0)}
                       </button>
@@ -227,30 +252,65 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
                </div>
             </div>
 
-            <div className="space-y-4">
+            {/* Times */}
+            <div className="space-y-3">
               <div className="flex justify-between items-center px-1">
-                <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/50">Orari di Assunzione</label>
-                <button onClick={() => setFormData(prev => ({ ...prev, times: [...prev.times, '08:00'] }))} className="p-3 bg-emerald-500/10 text-emerald-500 rounded-md border border-emerald-500/20 active:scale-90 transition-all"><Plus size={16} strokeWidth={4} /></button>
+                <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60">Orari di Assunzione</label>
+                <button type="button" onClick={() => setFormData(prev => ({ ...prev, times: [...prev.times, '08:00'] }))} className="p-2.5 bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-90 transition-all"><Plus size={15} strokeWidth={4} /></button>
               </div>
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {formData.times.map((t, i) => (
-                  <div key={i} className={`flex items-center space-x-4 p-5 rounded-md border-2 ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d]' : 'border-slate-200 bg-white'} shadow-sm`}>
-                    <Clock size={20} className="text-emerald-500 opacity-20" />
-                    <input type="time" value={t} onChange={e => { const nt = [...formData.times]; nt[i] = e.target.value; setFormData({...formData, times: nt}); }} className={`flex-1 bg-transparent text-3xl font-black outline-none ${textColor}`} />
-                    <button onClick={() => setFormData(prev => ({ ...prev, times: prev.times.filter((_, idx) => idx !== i) }))} className="p-2 text-rose-500/40 hover:text-rose-500 active:scale-90 transition-all"><Trash2 size={20} /></button>
+                  <div key={i} className={`flex items-center space-x-3 p-4 rounded-xl border-2 ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d]' : 'border-slate-200 bg-white'} shadow-sm`}>
+                    <Clock size={18} className="text-emerald-500 opacity-30 shrink-0" />
+                    <input type="time" value={t} onChange={e => { const nt = [...formData.times]; nt[i] = e.target.value; setFormData({...formData, times: nt}); }} className={`flex-1 bg-transparent text-2xl font-black outline-none ${textColor}`} />
+                    <button type="button" onClick={() => setFormData(prev => ({ ...prev, times: prev.times.filter((_, idx) => idx !== i) }))} className="p-2 text-rose-500/30 hover:text-rose-500 active:scale-90 transition-all"><Trash2 size={18} /></button>
                   </div>
                 ))}
               </div>
             </div>
-            <div className="space-y-4 text-center">
-              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/50 block">Scorta Iniziale (Unità)</label>
-              <input type="number" value={formData.totalDoses} onChange={e => setFormData({...formData, totalDoses: Number(e.target.value), remainingDoses: Number(e.target.value)})} className={`w-full p-6 rounded-md border-2 font-black text-4xl text-center outline-none focus:border-emerald-500 shadow-inner ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`} />
+
+            {/* Initial stock */}
+            <div className="space-y-2">
+              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Scorta Iniziale (Unità)</label>
+              <input
+                type="number"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                min="0"
+                step="1"
+                value={formData.totalDoses}
+                onChange={e => {
+                  const v = Math.max(0, parseInt(e.target.value) || 0);
+                  setFormData({...formData, totalDoses: v, remainingDoses: v});
+                }}
+                className={`w-full p-5 rounded-xl border-2 font-black text-4xl text-center outline-none focus:border-emerald-500 shadow-inner ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
+              />
             </div>
-            <button onClick={handleSave} disabled={isSaving || formData.days?.length === 0} className={`w-full py-7 rounded-md font-black text-xl shadow-2xl active:scale-95 disabled:opacity-30 transition-all flex items-center justify-center space-x-3 ${settings.isDarkMode ? 'bg-emerald-50 text-emerald-500' : 'bg-emerald-500 text-white'}`}>
-              {isSaving && <Loader2 className="animate-spin" size={24} />}
-              <span>{isSaving ? 'Salvataggio...' : 'Salva Terapia'}</span>
-            </button>
           </div>
+        )}
+      </div>
+
+      {/* Sticky bottom CTA — always visible, never scrolls away */}
+      <div className={`px-6 pt-4 pb-6 shrink-0 border-t ${settings.isDarkMode ? 'border-[#082b1d]' : 'border-slate-100'}`}>
+        {step === 1 ? (
+          <button
+            type="button"
+            disabled={!formData.name || !formData.dosage}
+            onClick={() => setStep(2)}
+            className="w-full py-5 bg-emerald-500 text-white rounded-xl font-black text-base flex items-center justify-center space-x-3 shadow-lg shadow-emerald-500/20 active:scale-95 disabled:opacity-30 transition-all"
+          >
+            <span>Continua</span><ChevronRight size={20} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving || formData.days?.length === 0}
+            className={`w-full py-5 rounded-xl font-black text-base shadow-lg active:scale-95 disabled:opacity-30 transition-all flex items-center justify-center space-x-3 ${settings.isDarkMode ? 'bg-emerald-50 text-emerald-500' : 'bg-emerald-500 text-white shadow-emerald-500/20'}`}
+          >
+            {isSaving && <Loader2 className="animate-spin" size={22} />}
+            <span>{isSaving ? 'Salvataggio...' : 'Salva Terapia'}</span>
+          </button>
         )}
       </div>
     </div>

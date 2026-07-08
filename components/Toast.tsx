@@ -21,7 +21,10 @@ const Toast: React.FC = () => {
   };
 
   return (
-    <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[300] w-full max-w-xs animate-in slide-in-from-top duration-300">
+    <div
+      className="fixed left-1/2 -translate-x-1/2 z-[300] w-full max-w-xs animate-in slide-in-from-top duration-300 px-4"
+      style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+    >
       <div className={`flex items-center p-4 rounded-2xl border shadow-xl backdrop-blur-md ${bgColors[toast.type]}`}>
         <div className="shrink-0">{icons[toast.type]}</div>
         <div className="ml-3 flex-1">

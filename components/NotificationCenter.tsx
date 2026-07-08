@@ -64,12 +64,13 @@ const NotificationCenter: React.FC = () => {
               Desktop : absolute dropdown anchored to the bell button */}
           <div
             className={`
-              fixed left-3 right-3 top-20 z-50
+              fixed left-3 right-3 z-50
               md:absolute md:left-auto md:right-0 md:top-auto md:mt-3 md:w-80 md:inset-x-auto
               rounded-2xl border shadow-2xl overflow-hidden
               animate-in slide-in-from-top-2 duration-200
               ${panelBg}
             `}
+            style={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
           >
             {/* Header row */}
             <div className={`flex items-center justify-between px-4 py-3 border-b ${dark ? 'border-slate-800' : 'border-slate-100'}`}>

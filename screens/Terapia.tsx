@@ -184,7 +184,10 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
       }
     }}>
       {showSuccessToast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] px-6 py-3 bg-emerald-500 text-white rounded-full shadow-2xl flex items-center space-x-3 animate-in slide-in-from-top duration-300">
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-[200] px-6 py-3 bg-emerald-500 text-white rounded-full shadow-2xl flex items-center space-x-3 animate-in slide-in-from-top duration-300"
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
+        >
           <Check size={18} strokeWidth={4} />
           <span className="text-xs font-black uppercase tracking-widest">Richiesta Inviata!</span>
         </div>
