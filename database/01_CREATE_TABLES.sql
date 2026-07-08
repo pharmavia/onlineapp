@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   show_intro BOOLEAN DEFAULT true,
   viewed_sections TEXT[] DEFAULT '{}',
   loyalty_card_number TEXT,
+  -- Patient's default delivery address for hub pharmacy orders
+  delivery_address TEXT,
   -- GDPR Art. 7: record when and which version of privacy policy was accepted
   consent_accepted_at TIMESTAMPTZ,
   privacy_policy_version TEXT DEFAULT '2026-06-28',

@@ -25,6 +25,7 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone                  TEXT
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS tax_code               TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS consent_accepted_at    TIMESTAMPTZ;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS privacy_policy_version TEXT     DEFAULT '2026-06-28';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS delivery_address       TEXT;
 
 -- Clean up legacy policy replaced by find_patient_by_code() function
 DROP POLICY IF EXISTS profiles_patient_code_lookup ON public.profiles;
