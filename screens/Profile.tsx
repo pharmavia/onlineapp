@@ -18,7 +18,7 @@ const Profile: React.FC = () => {
     generatePatientCode, requests, pharmacies, requestHubDisconnection,
     connections, hubRequests, updateAvatar, deleteConnection, updateConnection,
     sendConnectionRequest, toggleTheme, isInitialDataLoading, deleteAccount, setToast,
-    updateShowIntro, sendSOS
+    updateShowIntro, sendSOS, immediateDisconnect
   } = usePharmaviaStore();
 
   const handleSOS = () => {
@@ -58,13 +58,13 @@ const Profile: React.FC = () => {
 
   const handleDisconnectRequest = async () => {
     setIsUnlinking(true);
-    const res = await requestHubDisconnection();
+    const res = await immediateDisconnect();
     setIsUnlinking(false);
     setConfirmingDisconnect(false);
     if (res.success) {
-      setToast("Richiesta di disconnessione inviata all'hub. La farmacia elaborerà la tua richiesta al più presto.", 'success');
+      setToast('Disconnesso dall\'hub con successo.', 'success');
     } else {
-      setToast("Errore: " + res.error, 'error');
+      setToast('Errore: ' + res.error, 'error');
     }
   };
 
@@ -744,8 +744,8 @@ const Profile: React.FC = () => {
                  <div className="space-y-3">
                     <h3 className={`text-3xl font-black tracking-tighter ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Hub Collegato</h3>
                     <p className={`text-[11px] font-black uppercase tracking-[0.2em] leading-relaxed px-4 ${settings.isDarkMode ? 'text-white/40' : 'text-slate-500'}`}>
-                       Sei attualmente collegato alla farmacia <span className="text-emerald-500 font-black">{linkedPharmacy?.name}</span>. 
-                       Vuoi richiedere lo scollegamento dall'hub?
+                       Sei collegato a <span className="text-emerald-500 font-black">{linkedPharmacy?.name}</span>. 
+                       Vuoi disconnetterti? L&apos;operazione è immediata.
                     </p>
                  </div>
               </div>

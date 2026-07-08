@@ -325,7 +325,10 @@ FOR UPDATE USING (
 
 CREATE POLICY licenses_delete ON public.licenses
 FOR DELETE USING (
+  -- Pharmacy admin can revoke any license for their pharmacy
   EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id)
+  -- Patient can self-disconnect by deleting their own license entry
+  OR LOWER(TRIM(patient_email)) = LOWER(TRIM(auth.jwt() ->> 'email'))
 );
 
 CREATE POLICY licenses_super_admin ON public.licenses

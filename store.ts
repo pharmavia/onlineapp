@@ -127,6 +127,8 @@ interface PharmaviaState {
   requestHubDisconnection: () => Promise<{ success: boolean; error?: string }>;
   connectToPharmacy: (id: string) => Promise<void>;
   unlinkPharmacy: () => Promise<{ success: boolean; error?: string }>;
+  immediateDisconnect: () => Promise<{ success: boolean; error?: string }>;
+  updateHubPatient: (userId: string, updates: { phone?: string; loyaltyCardNumber?: string }) => Promise<{ success: boolean; error?: string }>;
 
   addOffer: (pharmacyId: string, title: string, desc: string, isPrivate: boolean, link?: string, imageUrl?: string) => Promise<void>;
   updateOffer: (id: string, updates: Partial<PharmacyOffer>) => Promise<void>;
@@ -208,7 +210,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         });
 
         const channel = supabase.channel('master-sync-v782')
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => get().fetchInitialData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => get().fetchInitialData(true))
           .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'medications' }, (payload) => {
             const oldMed = payload.old as any;
             const newMed = payload.new as any;
@@ -1301,31 +1303,23 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           }
           if (!request) return;
 
-          // 1. Create License
-          const { error: licError } = await supabase.from('licenses').insert([{ 
+          // 1. Create License (ignore duplicate error — idempotent)
+          await supabase.from('licenses').insert([{ 
             pharmacy_id: request.pharmacy_id, 
             patient_email: request.patient_email.toLowerCase().trim() 
-          }]);
+          }]).select();
           
-          if (licError) throw licError;
-
           // 2. Update Profile
-          const { data: profile, error: profileError } = await supabase
+          const { data: profile } = await supabase
             .from('profiles')
             .select('*')
             .eq('id', request.patient_id)
             .single();
           
-          if (profileError) {
-            console.error("Profile Fetch Error:", profileError);
-            // Continue with license creation even if profile fetch fails
-          } else if (profile) {
+          if (profile) {
             let newRole = 'HUB_PATIENT';
-            if (profile.role === 'CAREGIVER') {
-              newRole = 'CAREGIVER';
-            } else if (profile.role === 'PHARMACY_ADMIN' || profile.role === 'SUPER_ADMIN') {
-              newRole = profile.role;
-            }
+            if (profile.role === 'CAREGIVER') newRole = 'CAREGIVER';
+            else if (profile.role === 'PHARMACY_ADMIN' || profile.role === 'SUPER_ADMIN') newRole = profile.role;
 
             await supabase.from('profiles').update({ 
               role: newRole, 
@@ -1333,9 +1327,27 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             }).eq('id', profile.id);
           }
 
-          // 3. Update Request Status
-          await supabase.from('hub_requests').update({ status: 'approved' }).eq('id', requestId);
-          await get().fetchInitialData();
+          // 3. Delete ALL hub_requests for this patient/pharmacy (approved + pending duplicates)
+          await supabase.from('hub_requests')
+            .delete()
+            .eq('patient_id', request.patient_id)
+            .eq('pharmacy_id', request.pharmacy_id);
+
+          // 4. Notify patient via Edge Function
+          supabase.functions.invoke('send-push', {
+            body: {
+              userId: request.patient_id,
+              title: 'Hub Attivato!',
+              body: 'La farmacia ha accettato la tua richiesta.',
+              notification: {
+                title: 'Hub Attivato!',
+                message: 'La farmacia ha accettato la tua richiesta. Sei ora connesso all\'hub premium.',
+                type: 'system',
+              },
+            }
+          }).catch(() => {});
+
+          await get().fetchInitialData(true);
         } catch (err) {
           console.error("Approve Hub Access Error:", err);
         }
@@ -1547,6 +1559,15 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       connectToPharmacy: async (id) => {
         const user = get().currentUser;
         if (!user) return;
+
+        // Guard: prevent duplicate requests if already connected or pending
+        if (user.pharmacyId === id) return;
+        const alreadyRequested = get().hubRequests.some(r =>
+          r.patientId === user.id && r.pharmacyId === id &&
+          (r.status === 'pending' || r.status === 'approved')
+        );
+        if (alreadyRequested) return;
+
         await supabase.from('hub_requests').insert({
           patient_id: user.id, patient_name: user.name, patient_email: user.email, pharmacy_id: id, status: 'pending'
         });
@@ -1569,7 +1590,94 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         await get().fetchInitialData();
       },
       unlinkPharmacy: async () => {
-        return await get().requestHubDisconnection();
+        return await get().immediateDisconnect();
+      },
+
+      immediateDisconnect: async () => {
+        const user = get().currentUser;
+        if (!user || !user.pharmacyId) return { success: false, error: 'Nessun hub collegato' };
+
+        const pharmacyId = user.pharmacyId;
+        const cleanEmail = user.email.toLowerCase().trim();
+
+        // Optimistic update — reflect instantly in UI
+        const prevUser = { ...user };
+        set(state => ({
+          currentUser: { ...user, pharmacyId: undefined, role: UserRole.BASE_PATIENT },
+          hubRequests: state.hubRequests.filter(r => !(r.patientId === user.id && r.pharmacyId === pharmacyId)),
+          patientLicenses: state.patientLicenses.filter(l => !(l.pharmacyId === pharmacyId && l.patientEmail.toLowerCase() === cleanEmail)),
+        }));
+
+        try {
+          // Cancel any open refill requests
+          await supabase.from('refill_requests')
+            .update({ status: 'CANCELLED' })
+            .eq('patient_id', user.id)
+            .eq('pharmacy_id', pharmacyId)
+            .in('status', ['PENDING', 'READY']);
+
+          // Delete license — patient self-delete allowed by RLS policy update
+          const { error: licErr } = await supabase.from('licenses').delete()
+            .eq('pharmacy_id', pharmacyId)
+            .ilike('patient_email', cleanEmail);
+          if (licErr) throw licErr;
+
+          // Reset own profile
+          const { error: profileErr } = await supabase.from('profiles')
+            .update({ pharmacy_id: null, role: 'BASE_PATIENT' })
+            .eq('id', user.id);
+          if (profileErr) throw profileErr;
+
+          // Clean hub_requests for this patient/pharmacy
+          await supabase.from('hub_requests').delete()
+            .eq('patient_id', user.id)
+            .eq('pharmacy_id', pharmacyId);
+
+          // Notify pharmacy admin
+          const pharmacy = get().pharmacies.find(p => p.id === pharmacyId);
+          if (pharmacy?.adminId) {
+            supabase.functions.invoke('send-push', {
+              body: {
+                userId: pharmacy.adminId,
+                title: 'Paziente Disconnesso',
+                body: `${user.name} si è disconnesso dall'hub`,
+                notification: {
+                  title: 'Paziente Disconnesso',
+                  message: `${user.name} ha rimosso la connessione dal tuo hub farmacia.`,
+                  type: 'system',
+                },
+              }
+            }).catch(() => {});
+          }
+
+          await get().fetchInitialData(true);
+          return { success: true };
+        } catch (err: any) {
+          console.error('Immediate disconnect error:', err);
+          // Revert optimistic update
+          set({ currentUser: prevUser });
+          await get().fetchInitialData(true);
+          return { success: false, error: err.message || 'Errore durante la disconnessione' };
+        }
+      },
+
+      updateHubPatient: async (userId, updates) => {
+        const dbUpdates: any = {};
+        if (updates.phone !== undefined) dbUpdates.phone = updates.phone || null;
+        if (updates.loyaltyCardNumber !== undefined) dbUpdates.loyalty_card_number = updates.loyaltyCardNumber || null;
+
+        const { error } = await supabase.from('profiles').update(dbUpdates).eq('id', userId);
+        if (error) return { success: false, error: error.message };
+
+        // Optimistic local update
+        set(state => ({
+          registeredUsers: state.registeredUsers.map(u =>
+            u.id === userId ? { ...u, ...('phone' in updates ? { phone: updates.phone } : {}), ...('loyaltyCardNumber' in updates ? { loyaltyCardNumber: updates.loyaltyCardNumber } : {}) } : u
+          )
+        }));
+
+        await get().fetchInitialData(true);
+        return { success: true };
       },
       forgetAccount: (email) => set(prev => ({ savedAccounts: prev.savedAccounts.filter(a => a.email !== email) })),
 

@@ -49,7 +49,7 @@ const PharmacyDashboard: React.FC = () => {
     updateRefillStatus, deleteRefillRequest, assignLicense, registeredUsers, patientLicenses, 
     revokeLicense, offers, addOffer, updateOffer, deleteOffer, doses,
     hubRequests, approveHubAccess, rejectHubAccess, settings,
-    notifications, markNotificationAsRead, clearNotifications, setToast
+    notifications, markNotificationAsRead, clearNotifications, setToast, updateHubPatient
   } = usePharmaviaStore();
   
   const [activeTab, setActiveTab] = useState<'overview' | 'refills' | 'licenses' | 'marketing' | 'integration'>('overview');
@@ -73,6 +73,10 @@ const PharmacyDashboard: React.FC = () => {
   const [provisionError, setProvisionError] = useState('');
   const [refillSubTab, setRefillSubTab] = useState<'active' | 'archive'>('active');
   const [refillSearch, setRefillSearch] = useState('');
+  // Edit hub patient
+  const [editingPatientId, setEditingPatientId] = useState<string | null>(null);
+  const [editPatientForm, setEditPatientForm] = useState({ phone: '', loyaltyCardNumber: '' });
+  const [isSavingPatient, setIsSavingPatient] = useState(false);
   
   // Mobile detection
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
@@ -111,7 +115,7 @@ const PharmacyDashboard: React.FC = () => {
 
   const pendingRequests = useMemo(() => {
     if (!myPharmacy) return [];
-    return hubRequests.filter(r => r.pharmacyId === myPharmacy.id && (r.status === 'pending' || r.status === 'disconnection_requested'));
+    return hubRequests.filter(r => r.pharmacyId === myPharmacy.id && r.status === 'pending');
   }, [hubRequests, myPharmacy]);
 
   const activeRefills = useMemo(() => {
@@ -510,42 +514,18 @@ const PharmacyDashboard: React.FC = () => {
                        {pendingRequests.map(req => (
                          <div key={req.id} className="bg-white p-4 rounded-xl border border-brand-warning/10 flex items-center justify-between shadow-sm">
                             <div className="flex items-center space-x-4">
-                               <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${req.status === 'disconnection_requested' ? 'bg-brand-warning/10 text-brand-warning' : 'bg-emerald-100 text-emerald-600'}`}>
-                                  {req.status === 'disconnection_requested' ? <UserMinus size={18} /> : <UserPlus size={18} />}
+                               <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-emerald-100 text-emerald-600">
+                                  <UserPlus size={18} />
                                </div>
                                <div>
                                   <p className="font-bold text-sm text-brand-dark leading-none">{req.patientName}</p>
-                                  <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">
-                                    {req.status === 'disconnection_requested' ? 'Richiesta Scollegamento' : 'Richiesta Accesso'}
-                                  </p>
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">{req.patientEmail}</p>
+                                  <p className="text-[10px] font-bold text-emerald-600 uppercase mt-0.5">Richiesta Accesso Hub</p>
                                </div>
                             </div>
                             <div className="flex items-center space-x-2">
-                               {req.status === 'disconnection_requested' ? (
-                                  <>
-                                     <button onClick={() => rejectHubAccess(req.id)} className="p-2.5 bg-slate-100 text-slate-400 rounded-xl hover:bg-brand-warning hover:text-white transition-all" title="Ignora Richiesta"><X size={16} /></button>
-                                     <button 
-                                       onClick={async () => {
-                                         const lic = myActiveLicenses.find(l => l.patientEmail.toLowerCase() === req.patientEmail.toLowerCase());
-                                         if (lic) {
-                                           const res = await revokeLicense(lic.id);
-                                           if (!res.success) setToast(res.error || 'Errore durante la revoca della licenza', 'error');
-                                         } else {
-                                           setToast("Licenza non trovata per questo utente.", 'error');
-                                         }
-                                       }}
-                                       className="p-2.5 bg-brand-warning text-white rounded-xl shadow-lg shadow-brand-warning/10"
-                                       title="Conferma Scollegamento"
-                                     >
-                                       <Check size={16} strokeWidth={3} />
-                                     </button>
-                                  </>
-                               ) : (
-                                  <>
-                                     <button onClick={() => rejectHubAccess(req.id)} className="p-2.5 bg-slate-100 text-slate-400 rounded-xl hover:bg-brand-warning hover:text-white transition-all"><X size={16} /></button>
-                                     <button onClick={() => approveHubAccess(req.id)} className="p-2.5 bg-emerald-600 text-white rounded-xl shadow-lg shadow-emerald-600/10"><Check size={16} strokeWidth={3} /></button>
-                                  </>
-                               )}
+                               <button onClick={() => rejectHubAccess(req.id)} className="p-2.5 bg-slate-100 text-slate-400 rounded-xl hover:bg-brand-warning hover:text-white transition-all" title="Rifiuta"><X size={16} /></button>
+                               <button onClick={() => approveHubAccess(req.id)} className="p-2.5 bg-emerald-600 text-white rounded-xl shadow-lg shadow-emerald-600/10" title="Approva"><Check size={16} strokeWidth={3} /></button>
                             </div>
                          </div>
                        ))}
@@ -583,7 +563,11 @@ const PharmacyDashboard: React.FC = () => {
                                        <td className="px-6 py-4">
                                           <div className="flex items-center space-x-3">
                                              <div className={`w-10 h-10 ${isProvisioned ? 'bg-brand-warning/10 text-brand-warning' : 'bg-emerald-100 text-emerald-600'} rounded-xl flex items-center justify-center font-bold`}>{u.name.charAt(0)}</div>
-                                             <div><p className="font-bold text-brand-dark leading-none">{u.name}</p><p className="text-[11px] text-slate-400 font-semibold mt-1 tracking-tight">{u.email}</p></div>
+                                             <div>
+                                               <p className="font-bold text-brand-dark leading-none">{u.name}</p>
+                                               <p className="text-[11px] text-slate-400 font-semibold mt-1 tracking-tight">{u.email}</p>
+                                               {u.phone && <p className="text-[10px] text-slate-300 font-medium mt-0.5">{u.phone}</p>}
+                                             </div>
                                           </div>
                                        </td>
                                        <td className="px-6 py-4 text-center">
@@ -602,17 +586,29 @@ const PharmacyDashboard: React.FC = () => {
                                           </div>
                                        </td>
                                        <td className="px-6 py-4 text-right">
-                                          <button 
-                                            onClick={async () => {
-                                              if (lic) {
-                                                const res = await revokeLicense(lic.id);
-                                                if (!res.success) setToast(res.error || 'Errore durante la revoca della licenza', 'error');
-                                              }
-                                            }}
-                                            className="px-4 py-2 bg-white text-brand-warning border border-slate-200 rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-brand-warning hover:text-white transition-all active:scale-95 shadow-sm"
-                                          >
-                                            Scollega
-                                          </button>
+                                          <div className="flex items-center justify-end space-x-2">
+                                             <button
+                                               onClick={() => {
+                                                 setEditingPatientId(u.id);
+                                                 setEditPatientForm({ phone: u.phone || '', loyaltyCardNumber: u.loyaltyCardNumber || '' });
+                                               }}
+                                               className="px-3 py-2 bg-slate-50 text-slate-400 border border-slate-200 rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-emerald-50 hover:text-emerald-600 transition-all active:scale-95 shadow-sm"
+                                               title="Modifica dettagli paziente"
+                                             >
+                                               <Edit2 size={14} />
+                                             </button>
+                                             <button 
+                                               onClick={async () => {
+                                                 if (lic) {
+                                                   const res = await revokeLicense(lic.id);
+                                                   if (!res.success) setToast(res.error || 'Errore durante la revoca della licenza', 'error');
+                                                 }
+                                               }}
+                                               className="px-4 py-2 bg-white text-brand-warning border border-slate-200 rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-brand-warning hover:text-white transition-all active:scale-95 shadow-sm"
+                                             >
+                                               Scollega
+                                             </button>
+                                          </div>
                                        </td>
                                     </tr>
                                   );
@@ -1139,6 +1135,83 @@ const PharmacyDashboard: React.FC = () => {
         </div>
 
       </main>
+
+      {/* Edit Hub Patient Modal */}
+      {editingPatientId && (() => {
+        const patient = registeredUsers.find(u => u.id === editingPatientId);
+        if (!patient) return null;
+        return (
+          <div className="fixed inset-0 z-[100] bg-brand-dark/80 flex items-center justify-center p-6 backdrop-blur-md">
+            <div className="w-full max-w-md bg-white rounded-2xl p-8 border border-slate-200 space-y-6 shadow-2xl animate-in zoom-in duration-300">
+              <div className="flex justify-between items-start">
+                <div>
+                  <h3 className="text-xl font-display font-extrabold text-brand-dark tracking-tight">Modifica Paziente</h3>
+                  <p className="text-[11px] font-bold text-emerald-600 uppercase mt-0.5 tracking-wider">Dati Clinici Hub</p>
+                </div>
+                <button onClick={() => setEditingPatientId(null)} className="p-2 bg-slate-50 text-slate-400 rounded-full hover:bg-slate-100 transition-colors"><X size={20} /></button>
+              </div>
+
+              <div className="flex items-center space-x-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                <div className="w-10 h-10 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center font-black">{patient.name.charAt(0)}</div>
+                <div>
+                  <p className="font-bold text-brand-dark text-sm">{patient.name}</p>
+                  <p className="text-[11px] text-slate-400">{patient.email}</p>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">Telefono</label>
+                  <input
+                    type="tel"
+                    placeholder="+39 xxx xxx xxxx"
+                    value={editPatientForm.phone}
+                    onChange={e => setEditPatientForm(f => ({ ...f, phone: e.target.value }))}
+                    className="w-full p-3.5 rounded-xl border border-slate-200 outline-none focus:border-emerald-500 font-semibold transition-all text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">N. Tessera Fedeltà</label>
+                  <input
+                    type="text"
+                    placeholder="Numero tessera"
+                    value={editPatientForm.loyaltyCardNumber}
+                    onChange={e => setEditPatientForm(f => ({ ...f, loyaltyCardNumber: e.target.value }))}
+                    className="w-full p-3.5 rounded-xl border border-slate-200 outline-none focus:border-emerald-500 font-semibold transition-all text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex space-x-3 pt-2">
+                <button
+                  onClick={() => setEditingPatientId(null)}
+                  className="flex-1 py-3 bg-slate-100 text-slate-500 rounded-xl font-bold text-[11px] uppercase tracking-wider hover:bg-slate-200 transition-all"
+                >
+                  Annulla
+                </button>
+                <button
+                  onClick={async () => {
+                    setIsSavingPatient(true);
+                    const res = await updateHubPatient(editingPatientId, editPatientForm);
+                    setIsSavingPatient(false);
+                    if (res.success) {
+                      setEditingPatientId(null);
+                      setToast('Dati paziente aggiornati', 'success');
+                    } else {
+                      setToast(res.error || 'Errore aggiornamento', 'error');
+                    }
+                  }}
+                  disabled={isSavingPatient}
+                  className="flex-1 py-3 bg-emerald-600 text-white rounded-xl font-bold text-[11px] uppercase tracking-wider hover:bg-emerald-700 transition-all disabled:opacity-50 flex items-center justify-center space-x-2"
+                >
+                  {isSavingPatient ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                  <span>Salva</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Provisioning/Linking Modal */}
       {showProvisionModal && (
