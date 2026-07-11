@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { 
   Heart, Droplets, Scale, Thermometer, X, TrendingUp, Users, 
   ChevronRight, Plus, Activity, CalendarCheck, Filter, ChevronDown, Check, ArrowLeft, ShieldAlert
@@ -32,6 +32,10 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
   const [showInput, setShowInput] = useState(false);
   const [showMedFilter, setShowMedFilter] = useState(false);
   const [inputValue, setInputValue] = useState('');
+  const [systolicValue, setSystolicValue] = useState('');
+  const [diastolicValue, setDiastolicValue] = useState('');
+  // Tracks double-tap on a vital tile to open the add-value modal directly
+  const doubleTapRef = useRef<{ time: number; typeId: VitalType | null }>({ time: 0, typeId: null });
   const [isExporting, setIsExporting] = useState(false);
 
   const speak = (text: string) => {
@@ -60,22 +64,45 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
   };
 
   const handleAdd = async () => {
-    if (!inputValue || !targetPatientId) return;
+    if (!targetPatientId) return;
     if (isCaregiver && !connection?.permissions.edit) {
       setToast("Non hai il permesso di aggiungere dati", "error");
       return;
     }
+    const isPressure = activeVitalType === VitalType.PRESSURE;
+    if (isPressure ? (!systolicValue || !diastolicValue) : !inputValue) return;
+
     const unitMap: Record<VitalType, string> = {
-      [VitalType.PRESSURE]: 'MMHG', [VitalType.GLUCOSE]: 'MG/DL', [VitalType.WEIGHT]: 'KG', [VitalType.TEMP]: '°C'
+      // Encode diastolic in the unit string so we can display 120/80 without a schema change
+      [VitalType.PRESSURE]: `MMHG/${diastolicValue}`,
+      [VitalType.GLUCOSE]: 'MG/DL',
+      [VitalType.WEIGHT]: 'KG',
+      [VitalType.TEMP]: '°C'
     };
     await addVital({
       patientId: targetPatientId,
       type: activeVitalType,
-      value: parseFloat(inputValue),
+      value: parseFloat(isPressure ? systolicValue : inputValue),
       unit: unitMap[activeVitalType]
     });
     setInputValue('');
+    setSystolicValue('');
+    setDiastolicValue('');
     setShowInput(false);
+  };
+
+  // Single tap → select tile; double tap → open add-value modal
+  const handleTileInteraction = (typeId: VitalType) => {
+    const now = Date.now();
+    const prev = doubleTapRef.current;
+    if (now - prev.time < 300 && prev.typeId === typeId && canEdit) {
+      setActiveVitalType(typeId);
+      setShowInput(true);
+      doubleTapRef.current = { time: 0, typeId: null };
+    } else {
+      setActiveVitalType(typeId);
+      doubleTapRef.current = { time: now, typeId };
+    }
   };
 
   const handleBack = () => {
@@ -258,7 +285,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
               <button 
                 key={type.id} 
                 id={type.id === VitalType.PRESSURE ? "vital-card-pressure" : undefined}
-                onClick={() => setActiveVitalType(type.id)} 
+                onClick={() => handleTileInteraction(type.id)} 
                 className={`p-5 rounded-3xl border text-left flex flex-col justify-between h-40 transition-all active:scale-[0.98] ${cardBg} ${isActive ? 'border-emerald-500 shadow-xl shadow-emerald-500/10' : borderColor}`}
               >
                 <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${isActive ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' : type.bgColor + ' ' + type.color}`}>
@@ -267,8 +294,14 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
                 <div>
                   <p className="text-[9px] font-black uppercase opacity-40 tracking-wider mb-1">{type.label}</p>
                   <div className="flex items-baseline space-x-1">
-                    <span className={`text-2xl font-black leading-none ${textColor}`}>{latest ? latest.value : '--'}</span>
-                    <span className="text-[10px] font-black opacity-30 uppercase">{latest?.unit}</span>
+                    <span className={`text-2xl font-black leading-none ${textColor}`}>
+                      {latest
+                        ? (latest.unit?.includes('/') ? `${latest.value}/${latest.unit.split('/')[1]}` : String(latest.value))
+                        : '--'}
+                    </span>
+                    <span className="text-[10px] font-black opacity-30 uppercase">
+                      {latest?.unit?.includes('/') ? latest.unit.split('/')[0] : (latest?.unit ?? '')}
+                    </span>
                   </div>
                 </div>
               </button>
@@ -366,21 +399,41 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
 
             <div className="space-y-8 relative z-10">
               <div className="relative">
-                <input 
-                  type="number" 
-                  step="0.1"
-                  autoFocus
-                  value={inputValue} 
-                  onChange={e => setInputValue(e.target.value)}
-                  placeholder="0.0"
-                  className={`w-full p-10 rounded-3xl border-2 ${borderColor} bg-slate-500/5 text-center text-6xl font-black ${textColor} outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all placeholder:opacity-10`}
-                />
-                <span className="absolute left-1/2 -translate-x-1/2 -bottom-6 text-[11px] font-black uppercase text-emerald-500 tracking-[0.3em]">{getLatestValue(activeVitalType)?.unit || '--'}</span>
+                {activeVitalType === VitalType.PRESSURE ? (
+                  <div className="flex items-center justify-center gap-3">
+                    <input
+                      type="number" inputMode="numeric" autoFocus
+                      value={systolicValue}
+                      onChange={e => setSystolicValue(e.target.value)}
+                      placeholder="120"
+                      className={`w-28 p-6 rounded-2xl border-2 ${borderColor} bg-slate-500/5 text-center text-4xl font-black ${textColor} outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all placeholder:opacity-10`}
+                    />
+                    <span className={`text-5xl font-black opacity-20 ${textColor}`}>/</span>
+                    <input
+                      type="number" inputMode="numeric"
+                      value={diastolicValue}
+                      onChange={e => setDiastolicValue(e.target.value)}
+                      placeholder="80"
+                      className={`w-28 p-6 rounded-2xl border-2 ${borderColor} bg-slate-500/5 text-center text-4xl font-black ${textColor} outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all placeholder:opacity-10`}
+                    />
+                  </div>
+                ) : (
+                  <input
+                    type="number" step="0.1" autoFocus
+                    value={inputValue}
+                    onChange={e => setInputValue(e.target.value)}
+                    placeholder="0.0"
+                    className={`w-full p-10 rounded-3xl border-2 ${borderColor} bg-slate-500/5 text-center text-6xl font-black ${textColor} outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all placeholder:opacity-10`}
+                  />
+                )}
+                <span className="absolute left-1/2 -translate-x-1/2 -bottom-6 text-[11px] font-black uppercase text-emerald-500 tracking-[0.3em]">
+                  {activeVitalType === VitalType.PRESSURE ? 'MMHG' : (getLatestValue(activeVitalType)?.unit || '--')}
+                </span>
               </div>
               
-              <button 
+              <button
                 onClick={handleAdd}
-                disabled={!inputValue}
+                disabled={activeVitalType === VitalType.PRESSURE ? (!systolicValue || !diastolicValue) : !inputValue}
                 className="w-full py-6 bg-emerald-500 text-white rounded-3xl font-black text-lg shadow-xl shadow-emerald-500/30 active:scale-95 disabled:opacity-30 transition-all hover:bg-emerald-600"
               >
                 Salva Analisi

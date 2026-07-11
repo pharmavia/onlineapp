@@ -23,7 +23,29 @@ const Profile: React.FC = () => {
 
   const handleSOS = () => {
     sendSOS();
-    setToast("SOS Inviato ai contatti di emergenza!", "success");
+    setToast("SOS Inviato ai caregiver collegati!", "success");
+  };
+
+  // ── SOS hold-to-trigger (2 seconds) ────────────────────────────────────
+  const [sosProgress, setSosProgress] = useState(0);
+  const sosIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const startSOSHold = () => {
+    if (sosIntervalRef.current) return;
+    let p = 0;
+    sosIntervalRef.current = setInterval(() => {
+      p += 5;
+      setSosProgress(p);
+      if (p >= 100) {
+        stopSOSHold();
+        handleSOS();
+      }
+    }, 100);
+  };
+
+  const stopSOSHold = () => {
+    if (sosIntervalRef.current) { clearInterval(sosIntervalRef.current); sosIntervalRef.current = null; }
+    setSosProgress(0);
   };
   
   const [copySuccess, setCopySuccess] = useState(false);
@@ -439,23 +461,24 @@ const Profile: React.FC = () => {
                  <p className="text-[10px] font-black uppercase text-red-500 tracking-widest mt-1">Invia allerta immediata</p>
               </div>
            </div>
-           <button 
+           <button
              id="sos-button"
-             onMouseDown={() => {
-               const timer = setTimeout(handleSOS, 2000);
-               (window as any).sosTimer = timer;
-             }}
-             onMouseUp={() => clearTimeout((window as any).sosTimer)}
-             onTouchStart={() => {
-               const timer = setTimeout(handleSOS, 2000);
-               (window as any).sosTimer = timer;
-             }}
-             onTouchEnd={() => clearTimeout((window as any).sosTimer)}
-             className="w-full py-5 bg-red-600 text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center space-x-3 group relative overflow-hidden"
+             onPointerDown={startSOSHold}
+             onPointerUp={stopSOSHold}
+             onPointerCancel={stopSOSHold}
+             onPointerLeave={stopSOSHold}
+             className="w-full py-5 bg-red-600 text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-xl transition-all flex items-center justify-center space-x-3 relative overflow-hidden select-none"
+             style={{ userSelect: 'none' }}
            >
-             <div className="absolute inset-0 bg-white/20 translate-x-[-100%] group-active:translate-x-[100%] transition-transform duration-[2000ms] ease-linear" />
-             <ShieldAlert size={18} />
-             <span>Tieni premuto 2s per SOS</span>
+             {/* Fills left-to-right over the 2-second hold */}
+             <div
+               className="absolute inset-0 bg-white/25 origin-left"
+               style={{ transform: `scaleX(${sosProgress / 100})`, transition: sosProgress === 0 ? 'none' : 'transform 0.1s linear' }}
+             />
+             <ShieldAlert size={18} className="relative z-10" />
+             <span className="relative z-10">
+               {sosProgress > 0 ? `Rilascia per annullare • ${Math.round(sosProgress)}%` : 'Tieni premuto 2s per SOS'}
+             </span>
            </button>
         </section>
       )}

@@ -695,6 +695,35 @@ const App: React.FC = () => {
   if (currentUser?.role === UserRole.SUPER_ADMIN && !isPublicRoute) return <QueryClientProvider client={queryClient}><Suspense fallback={<ScreenSkeleton />}><AdminDashboard /></Suspense></QueryClientProvider>;
   if (currentUser?.role === UserRole.PHARMACY_ADMIN && !isPublicRoute) return <QueryClientProvider client={queryClient}><Suspense fallback={<ScreenSkeleton />}><PharmacyDashboard /></Suspense></QueryClientProvider>;
 
+  // ── Horizontal swipe to switch tabs ──────────────────────────────────────────
+  const tabSwipeRef = useRef<{ startX: number; startY: number }>({ startX: 0, startY: 0 });
+  const patientTabOrder = ['oggi', 'terapia', 'salute', 'bacheca', 'profilo'];
+  const caregiverTabOrder = ['oggi', 'bacheca', 'profilo'];
+
+  const handleTabSwipeStart = (e: React.TouchEvent) => {
+    tabSwipeRef.current = { startX: e.touches[0].clientX, startY: e.touches[0].clientY };
+  };
+
+  const handleTabSwipeEnd = (e: React.TouchEvent) => {
+    if (isAddingMed) return;
+    const deltaX = e.changedTouches[0].clientX - tabSwipeRef.current.startX;
+    const deltaY = e.changedTouches[0].clientY - tabSwipeRef.current.startY;
+    // Ignore: not horizontal enough, or too short
+    if (Math.abs(deltaX) < 80 || Math.abs(deltaX) < Math.abs(deltaY) * 2) return;
+    const order = currentUser?.role === UserRole.CAREGIVER ? caregiverTabOrder : patientTabOrder;
+    const idx = order.indexOf(activeTab);
+    if (idx === -1) return;
+    if (deltaX < 0 && idx < order.length - 1) {
+      const next = order[idx + 1];
+      setActiveTab(next);
+      if (next !== 'oggi') setActivePatient(null);
+    } else if (deltaX > 0 && idx > 0) {
+      const prev = order[idx - 1];
+      setActiveTab(prev);
+      if (prev !== 'oggi') setActivePatient(null);
+    }
+  };
+
   const renderScreen = () => {
     return (
       <Suspense fallback={<ScreenSkeleton />}>
@@ -790,7 +819,12 @@ const App: React.FC = () => {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto no-scrollbar px-4 pt-6" style={{ paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 7rem), 7rem)' }}>{renderScreen()}</main>
+        <main
+          className="flex-1 overflow-y-auto no-scrollbar px-4 pt-6"
+          style={{ paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 7rem), 7rem)' }}
+          onTouchStart={handleTabSwipeStart}
+          onTouchEnd={handleTabSwipeEnd}
+        >{renderScreen()}</main>
         
         {!isAddingMed && currentUser?.id && (
           <Suspense fallback={<div className="h-20 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800" />}>

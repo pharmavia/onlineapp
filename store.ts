@@ -1872,9 +1872,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       sendSOS: async () => {
         const user = get().currentUser;
         if (!user) return;
-        
-        // Record the SOS alert in the caregiver_requests table with a special system status
-        // or a dedicated alerts table if it existed. Using caregiver_requests for now as a signal.
+
+        // Record the alert so caregivers who open the app also see it
         await supabase.from('caregiver_requests').insert({
           patient_id: user.id,
           caregiver_id: 'SYSTEM_ALERT',
@@ -1883,10 +1882,28 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           permissions: { view: true, confirm: true, edit: true, canAdd: true, manageRefills: true }
         });
 
-        // Also add a system notification for the user
+        // Send immediate push notification to every connected caregiver
+        const caregiverConns = get().connections.filter(c => c.patientId === user.id && c.permissions.view);
+        for (const conn of caregiverConns) {
+          supabase.functions.invoke('send-push', {
+            body: {
+              userId: conn.caregiverId,
+              title: `🚨 SOS — ${user.name}`,
+              body: `${user.name} ha attivato un allarme SOS. Intervieni subito!`,
+              url: '/',
+              notification: {
+                title: `🚨 SOS Emergenza da ${user.name}`,
+                message: `${user.name} ha attivato un allarme di emergenza. Controlla immediatamente le sue condizioni.`,
+                type: 'system',
+              },
+            },
+          }).catch(() => {});
+        }
+
+        // In-app confirmation for the sender
         get().addNotification({
           title: 'S.O.S. INVIATO',
-          message: 'La tua richiesta di emergenza è stata registrata e inviata ai contatti collegati.',
+          message: `Il tuo allarme è stato inviato a ${caregiverConns.length} caregiver collegat${caregiverConns.length === 1 ? 'o' : 'i'}.`,
           type: 'system'
         });
       },

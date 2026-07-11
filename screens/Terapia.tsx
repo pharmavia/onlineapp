@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { 
   Plus, Package, Edit2, CheckCircle2, ShieldAlert, ShoppingBag, X, 
   Trash2, AlertTriangle, Loader2, Check, Archive, RotateCcw, ChevronDown, ChevronUp,
@@ -78,6 +78,9 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const [showArchived, setShowArchived] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmRefillId, setConfirmRefillId] = useState<string | null>(null);
+  // Swipe-to-delete state for the list view
+  const [swipedMedId, setSwipedMedId] = useState<string | null>(null);
+  const swipeStartRef = useRef<{ x: number }>({ x: 0 });
   const [requestingMedId, setRequestingMedId] = useState<string | null>(null);
   const [expandedMedId, setExpandedMedId] = useState<string | null>(null);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
@@ -283,12 +286,33 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
 
             if (isListView && !isConfirmingDelete && !isConfirmingRefill) {
               const isExpanded = expandedMedId === m.id;
+              const isSwiped = swipedMedId === m.id;
               return (
-                <div 
-                  key={m.id} 
-                  className={`flex flex-col p-3 rounded-xl border ${cardBg} ${borderColor} shadow-sm transition-all active:scale-[0.99]`}
-                  onClick={() => setExpandedMedId(isExpanded ? null : m.id)}
-                >
+                <div key={m.id} className="relative overflow-hidden rounded-xl" style={{ touchAction: 'pan-y' }}>
+                  {/* Delete action revealed by swipe */}
+                  {canEdit && (
+                    <button
+                      className="absolute right-0 inset-y-0 w-16 bg-rose-500 flex items-center justify-center rounded-r-xl"
+                      onClick={e => { e.stopPropagation(); setSwipedMedId(null); setConfirmDeleteId(m.id); }}
+                    >
+                      <Trash2 size={20} className="text-white" />
+                    </button>
+                  )}
+                  {/* Card slides left to reveal the delete button */}
+                  <div
+                    style={{ transform: isSwiped ? 'translateX(-64px)' : 'translateX(0)', transition: 'transform 0.25s cubic-bezier(0.4,0,0.2,1)' }}
+                    className={`flex flex-col p-3 rounded-xl border ${cardBg} ${borderColor} shadow-sm`}
+                    onTouchStart={e => { swipeStartRef.current.x = e.touches[0].clientX; }}
+                    onTouchEnd={e => {
+                      const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
+                      if (dx < -50 && canEdit) { setSwipedMedId(m.id); setExpandedMedId(null); }
+                      else if (dx > 30) { setSwipedMedId(null); }
+                    }}
+                    onClick={() => {
+                      if (isSwiped) { setSwipedMedId(null); return; }
+                      setExpandedMedId(isExpanded ? null : m.id);
+                    }}
+                  >
                   <div className="flex items-center justify-between w-full">
                     <div className="flex items-center space-x-3 flex-1 min-w-0">
                       <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${lowStock ? 'bg-rose-500/10 text-rose-500' : 'bg-emerald-500/10 text-emerald-500'}`}>
@@ -359,6 +383,7 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
                       )}
                     </div>
                   )}
+                  </div>
                 </div>
               );
             }
