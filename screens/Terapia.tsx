@@ -302,8 +302,14 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
                   <div
                     style={{ transform: isSwiped ? 'translateX(-64px)' : 'translateX(0)', transition: 'transform 0.25s cubic-bezier(0.4,0,0.2,1)' }}
                     className={`flex flex-col p-3 rounded-xl border ${cardBg} ${borderColor} shadow-sm`}
-                    onTouchStart={e => { swipeStartRef.current.x = e.touches[0].clientX; }}
+                    onTouchStart={e => {
+                      // stopPropagation prevents this swipe from also triggering
+                      // the parent <main> tab-switch gesture handler.
+                      e.stopPropagation();
+                      swipeStartRef.current.x = e.touches[0].clientX;
+                    }}
                     onTouchEnd={e => {
+                      e.stopPropagation();
                       const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
                       if (dx < -50 && canEdit) { setSwipedMedId(m.id); setExpandedMedId(null); }
                       else if (dx > 30) { setSwipedMedId(null); }

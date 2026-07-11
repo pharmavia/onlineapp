@@ -212,6 +212,7 @@ const App: React.FC = () => {
   const [editMedId, setEditMedId] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(true);
   const [legalType, setLegalType] = useState<'privacy' | 'terms' | 'impressum' | 'accountDeletion'>('privacy');
+  const [swipeDirection, setSwipeDirection] = useState<'left' | 'right' | null>(null);
   // Stripe checkout return state
   const [checkoutStatus, setCheckoutStatus] = useState<'idle' | 'verifying' | 'success' | 'error'>('idle');
 
@@ -719,10 +720,12 @@ const App: React.FC = () => {
     if (idx === -1) return;
     if (deltaX < 0 && idx < order.length - 1) {
       const next = order[idx + 1];
+      setSwipeDirection('left');
       setActiveTab(next);
       if (next !== 'oggi') setActivePatient(null);
     } else if (deltaX > 0 && idx > 0) {
       const prev = order[idx - 1];
+      setSwipeDirection('right');
       setActiveTab(prev);
       if (prev !== 'oggi') setActivePatient(null);
     }
@@ -828,11 +831,23 @@ const App: React.FC = () => {
           style={{ paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 7rem), 7rem)' }}
           onTouchStart={handleTabSwipeStart}
           onTouchEnd={handleTabSwipeEnd}
-        >{renderScreen()}</main>
+        >
+          {/* key=activeTab forces a remount on tab change so the animation class re-fires */}
+          <div
+            key={activeTab}
+            className={`h-full ${
+              swipeDirection === 'left' ? 'animate-in slide-in-from-right duration-300' :
+              swipeDirection === 'right' ? 'animate-in slide-in-from-left duration-300' :
+              'animate-in fade-in duration-200'
+            }`}
+          >
+            {renderScreen()}
+          </div>
+        </main>
         
         {!isAddingMed && currentUser?.id && (
           <Suspense fallback={<div className="h-20 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800" />}>
-            <BottomNav activeTab={activeTab} setActiveTab={(t) => { setActiveTab(t); if(t !== 'oggi') setActivePatient(null); }} />
+            <BottomNav activeTab={activeTab} setActiveTab={(t) => { setSwipeDirection(null); setActiveTab(t); if(t !== 'oggi') setActivePatient(null); }} />
           </Suspense>
         )}
         {showIntro && currentUser?.id && (

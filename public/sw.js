@@ -2,7 +2,7 @@
 // Bump this version whenever you deploy a breaking JS/CSS change.
 // Changing it forces all installed PWAs (iOS + Android) to discard old caches
 // and download fresh assets on next open.
-const CACHE = 'pharmavia-v4';
+const CACHE = 'pharmavia-v5';
 const OFFLINE_SHELL = '/';
 
 // ── Install: cache the app shell ─────────────────────────────────────────────
