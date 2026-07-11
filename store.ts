@@ -1,3 +1,21 @@
+medication_id: med.id,
+                    medication_name: med.name,
+                    dosage: med.dosage,
+                    time: t,
+                    date: dateObj.str,
+                    status: 'SCHEDULED',
+                    reminder_minutes_before: med.reminderMinutesBefore ?? 0,
+                    // Who gets the dose reminder: caregiver if they added it, otherwise patient
+                    notify_user_id: (() => {
+                      if (med.addedBy && med.addedBy !== pid) {
+                        const isCgAdded = get().connections.some(
+                          c => c.caregiverId === med.addedBy && c.patientId === pid
+                        );
+                        if (isCgAdded) return med.addedBy;
+                      }
+                      return pid;
+                    })(),
+                  })
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -136,6 +154,7 @@ interface PharmaviaState {
   deleteOffer: (id: string) => Promise<void>;
 
   generateDailyDoses: () => Promise<void>;
+  updateCaregiverMissedDelay: (patientId: string, delayMinutes: number) => Promise<void>;
   forgetAccount: (email: string) => void;
   savedAccounts: { email: string; name: string }[];
   forgotPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
@@ -559,7 +578,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             })) || [],
             connections: conns.data?.map(c => ({
               caregiverId: c.caregiver_id, patientId: c.patient_id, caregiverName: c.caregiver_name,
-              patientName: c.patient_name, relationship: c.relationship, permissions: c.permissions
+              patientName: c.patient_name, relationship: c.relationship, permissions: c.permissions,
+              missedDoseDelayMinutes: c.caregiver_missed_delay_minutes ?? 10,
             })) || [],
             requests: reqs.data?.filter(r => r.patient_id === user.id).map(r => ({
               id: r.id, patientId: r.patient_id, caregiverId: r.caregiver_id,
@@ -2193,6 +2213,23 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         return { success: true };
       },
       forgetAccount: (email) => set(prev => ({ savedAccounts: prev.savedAccounts.filter(a => a.email !== email) })),
+
+      updateCaregiverMissedDelay: async (patientId, delayMinutes) => {
+        const user = get().currentUser;
+        if (!user) return;
+        const { error } = await supabase
+          .from('connections')
+          .update({ caregiver_missed_delay_minutes: delayMinutes })
+          .match({ caregiver_id: user.id, patient_id: patientId });
+        if (error) { console.error('updateCaregiverMissedDelay:', error.message); return; }
+        set(state => ({
+          connections: state.connections.map(c =>
+            c.caregiverId === user.id && c.patientId === patientId
+              ? { ...c, missedDoseDelayMinutes: delayMinutes }
+              : c
+          )
+        }));
+      },
 
       subscribeToPush: async () => {
         const user = get().currentUser;

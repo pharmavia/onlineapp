@@ -89,6 +89,8 @@ export interface Connection {
   caregiverName: string;
   patientName: string;
   relationship: string;
+  /** Minutes after the scheduled dose time before this caregiver is notified of a missed dose (default 10) */
+  missedDoseDelayMinutes: number;
   permissions: {
     view: boolean;
     confirm: boolean;

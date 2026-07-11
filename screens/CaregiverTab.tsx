@@ -1,6 +1,6 @@
 
 import React, { useEffect } from 'react';
-import { ShieldCheck, ChevronRight, Activity, Flame, Users, Clock, RefreshCw } from 'lucide-react';
+import { ShieldCheck, ChevronRight, Activity, Flame, Users, Clock, RefreshCw, Bell } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { DoseStatus } from '../types';
 import { format } from 'date-fns';
@@ -10,7 +10,7 @@ interface CaregiverTabProps {
 }
 
 const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
-  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser, fetchInitialData, isInitialDataLoading } = usePharmaviaStore();
+  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser, fetchInitialData, isInitialDataLoading, updateCaregiverMissedDelay } = usePharmaviaStore();
   const todayStr = format(new Date(), 'yyyy-MM-dd');
 
   // Force-refresh every time this view is shown so a connection approved while the
@@ -100,6 +100,24 @@ const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
                              <span className="text-[10px] font-black text-amber-500">{patient!.streak}</span>
                           </div>
                        )}
+                    </div>
+                    {/* Caregiver missed-dose alert delay per patient */}
+                    <div className="flex items-center gap-1.5 mt-2" onClick={e => e.stopPropagation()}>
+                      <Bell size={9} className={settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'} />
+                      <span className={`text-[8px] font-bold uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Avviso dopo:</span>
+                      {[5, 10, 15, 30].map(m => (
+                        <button
+                          key={m}
+                          onClick={e => { e.stopPropagation(); updateCaregiverMissedDelay(conn.patientId, m); }}
+                          className={`px-2 py-0.5 rounded text-[8px] font-black transition-all ${
+                            (conn.missedDoseDelayMinutes ?? 10) === m
+                              ? 'bg-emerald-500 text-white'
+                              : settings.isDarkMode ? 'bg-emerald-950/40 text-emerald-500/40' : 'bg-slate-100 text-slate-400'
+                          }`}
+                        >
+                          {m}m
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
