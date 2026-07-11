@@ -172,9 +172,16 @@ serve(async (req) => {
     // IMPORTANT: broadEnd can cross midnight (e.g. at 23:05 → "00:07").
     // SQL string comparison treats "23:04" > "00:07", so the query would
     // return zero rows. We drop any bound that crosses midnight and rely on
-    // the JS ±1 filter for precision.
-    const broadStartMins = minutesFromMidnight - 1;
-    const broadEndMins   = minutesFromMidnight + 62;
+    // the JS filter for precision.
+    //
+    // Tolerance is ±3 minutes so the function works correctly whether the
+    // pg_cron schedule is every minute (08_NOTIFICATION_CLEANUP.sql) or the
+    // legacy every-5-minutes schedule (07_DOSE_REMINDERS.sql). A 5-minute
+    // cron fires at most 2.5 min away from any given dose time, so ±3 is
+    // always enough. reminder_sent=true prevents duplicate notifications.
+    const TOLERANCE = 3;
+    const broadStartMins = minutesFromMidnight - TOLERANCE;
+    const broadEndMins   = minutesFromMidnight + 60 + TOLERANCE; // 60 = max reminder offset
     const candidateFilters: Parameters<typeof queryDoses>[1] = { date };
     if (broadStartMins >= 0)  candidateFilters.timeGte = minutesToTimeStr(broadStartMins);
     if (broadEndMins < 1440)  candidateFilters.timeLte = minutesToTimeStr(broadEndMins);
@@ -184,7 +191,7 @@ serve(async (req) => {
       const offset     = d.reminder_minutes_before ?? 0;
       const notifyMins = ((timeToMins(d.time) - offset) + 1440) % 1440;
       const diff       = notifyMins - minutesFromMidnight;
-      return diff >= -1 && diff <= 1; // ±1 min tolerance for pg_cron jitter
+      return diff >= -TOLERANCE && diff <= TOLERANCE;
     });
 
     const missedToday     = minutesFromMidnight >= 120

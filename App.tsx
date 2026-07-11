@@ -461,9 +461,9 @@ const App: React.FC = () => {
             setIsSyncing(false);
             // Register push subscription for ALL authenticated users so they
             // receive background push notifications even when the app is closed.
-            // Patients need push for hub/caregiver events; caregivers need it
-            // for missed-dose alerts and request approvals.
-            usePharmaviaStore.getState().subscribeToPush();
+            usePharmaviaStore.getState().subscribeToPush().then(r => {
+              if (!r.saved) console.warn('[PWA] Auto-subscribe result:', r.reason ?? 'unknown');
+            }).catch(() => {});
           });
         return () => { cleanup && cleanup(); clearTimeout(failsafe); };
       }
