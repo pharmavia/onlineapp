@@ -1,6 +1,6 @@
 
 import React, { useEffect } from 'react';
-import { ShieldCheck, ChevronRight, Activity, Flame, Users, Clock, RefreshCw, Bell } from 'lucide-react';
+import { ShieldCheck, ChevronRight, Activity, Flame, Users, Clock, RefreshCw, Bell, Info } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { DoseStatus } from '../types';
 import { format } from 'date-fns';
@@ -10,7 +10,7 @@ interface CaregiverTabProps {
 }
 
 const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
-  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser, fetchInitialData, isInitialDataLoading, updateCaregiverMissedDelay } = usePharmaviaStore();
+  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser, fetchInitialData, isInitialDataLoading, updateCaregiverMissedDelay, setToast } = usePharmaviaStore();
   const todayStr = format(new Date(), 'yyyy-MM-dd');
 
   // Force-refresh every time this view is shown so a connection approved while the
@@ -102,22 +102,39 @@ const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
                        )}
                     </div>
                     {/* Caregiver missed-dose alert delay per patient */}
-                    <div className="flex items-center gap-1.5 mt-2" onClick={e => e.stopPropagation()}>
-                      <Bell size={9} className={settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'} />
-                      <span className={`text-[8px] font-bold uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Avviso dopo:</span>
-                      {[5, 10, 15, 30].map(m => (
-                        <button
-                          key={m}
-                          onClick={e => { e.stopPropagation(); updateCaregiverMissedDelay(conn.patientId, m); }}
-                          className={`px-2 py-0.5 rounded text-[8px] font-black transition-all ${
-                            (conn.missedDoseDelayMinutes ?? 10) === m
-                              ? 'bg-emerald-500 text-white'
-                              : settings.isDarkMode ? 'bg-emerald-950/40 text-emerald-500/40' : 'bg-slate-100 text-slate-400'
-                          }`}
+                    <div className="mt-2 space-y-1" onClick={e => e.stopPropagation()}>
+                      <div className="flex items-center gap-1">
+                        <Bell size={9} className={settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'} />
+                        <span className={`text-[8px] font-bold uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                          Avviso dose mancata dopo:
+                        </span>
+                        {/* Info tooltip */}
+                        <span
+                          title="Dopo quanti minuti dall'orario della dose vuoi essere avvisato se il paziente non l'ha ancora confermata? (Default: 10 min)"
+                          className={`cursor-help ${settings.isDarkMode ? 'text-slate-600' : 'text-slate-300'}`}
                         >
-                          {m}m
-                        </button>
-                      ))}
+                          <Info size={9} />
+                        </span>
+                      </div>
+                      <div className="flex gap-1">
+                        {[2, 5, 10, 15, 30].map(m => (
+                          <button
+                            key={m}
+                            onClick={async e => {
+                              e.stopPropagation();
+                              await updateCaregiverMissedDelay(conn.patientId, m);
+                              setToast(`Avviso dose mancata: ${m} min dopo l'orario ✅`, 'success');
+                            }}
+                            className={`px-2 py-0.5 rounded text-[8px] font-black transition-all active:scale-90 ${
+                              (conn.missedDoseDelayMinutes ?? 10) === m
+                                ? 'bg-emerald-500 text-white shadow-sm'
+                                : settings.isDarkMode ? 'bg-emerald-950/40 text-emerald-500/40 border border-emerald-900/20' : 'bg-slate-100 text-slate-400 border border-slate-200'
+                            }`}
+                          >
+                            {m}m
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
