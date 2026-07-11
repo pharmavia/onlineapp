@@ -154,7 +154,19 @@ serve(async (req) => {
       const expiredIds: string[] = [];
       await Promise.allSettled(subs.map((s: any) =>
         webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload)
-          .catch((err: any) => { if (err?.statusCode === 410) expiredIds.push(s.id); }),
+          .then(() => {
+            console.log('[notifyUser] push sent ✓ to', s.endpoint.slice(0, 50));
+          })
+          .catch((err: any) => {
+            if (err?.statusCode === 410) {
+              // Subscription expired — clean it up
+              expiredIds.push(s.id);
+            } else {
+              // Log every other error so it appears in Supabase function logs
+              console.error('[notifyUser] push FAILED status=' + err?.statusCode,
+                'body=' + JSON.stringify(err?.body ?? err?.message ?? String(err)));
+            }
+          }),
       ));
       if (expiredIds.length) await (supabase as any).from('push_subscriptions').delete().in('id', expiredIds);
     }
