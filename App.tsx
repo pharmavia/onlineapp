@@ -375,28 +375,13 @@ const App: React.FC = () => {
   // Must be declared here (before any early returns) to satisfy Rules of Hooks
   const tabSwipeRef = useRef<{ startX: number; startY: number }>({ startX: 0, startY: 0 });
 
-  // Request notification permission
-  useEffect(() => {
-    if (onboarded && 'Notification' in window) {
-      if (Notification.permission === 'default') {
-        Notification.requestPermission();
-      }
-    }
-  }, [onboarded]);
-
   // ── Notification permission ─────────────────────────────────────────────────
-  // Dose reminders are now handled entirely server-side by the send-dose-reminders
-  // Edge Function (via pg_cron). The frontend timers that used to call send-push
-  // have been removed: they caused duplicate in-app notifications because both
-  // the cron AND the timer inserted a user_notifications row for the same dose.
-  // Request notification permission
-  useEffect(() => {
-    if (onboarded && 'Notification' in window) {
-      if (Notification.permission === 'default') {
-        Notification.requestPermission();
-      }
-    }
-  }, [onboarded]);
+  // Dose reminders are handled server-side by the send-dose-reminders Edge
+  // Function. The Oggi screen shows an "Abilita Notifiche Push" banner that
+  // calls subscribeToPush() with a user gesture when permission is not yet
+  // granted. We do NOT call requestPermission() standalone here — doing so
+  // grants permission without registering the push subscription, causing the
+  // user to believe notifications are set up when they are not.
 
   // Watch for new notifications arriving via Realtime and show an in-app toast
   const { notifications } = usePharmaviaStore();

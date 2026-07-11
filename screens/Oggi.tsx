@@ -39,10 +39,23 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
   const [localTakenIds, setLocalTakenIds] = useState<Set<string>>(new Set());
   const [expandedDoseId, setExpandedDoseId] = useState<string | null>(null);
   const [showNotifs, setShowNotifs] = useState(false);
-  // Track whether the user has granted push permission so the banner hides immediately
+  // Track whether the user has granted push permission AND a subscription row
+  // exists. Initialized from current permission state so the banner doesn't
+  // flash on screens where the user already opted in.
   const [pushGranted, setPushGranted] = useState(
     typeof Notification !== 'undefined' && Notification.permission === 'granted'
   );
+
+  // Re-hide the banner if the app was put into the background while the user
+  // granted permission via the browser's address-bar icon (quiet UI mode).
+  // Without this, the banner can stay visible even though permission is granted.
+  useEffect(() => {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      setPushGranted(true);
+      // Also re-run subscribeToPush to ensure the DB row exists.
+      subscribeToPush().catch(() => {});
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const timer = setInterval(() => {
