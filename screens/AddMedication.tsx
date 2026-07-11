@@ -68,7 +68,8 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
       const medToEdit = medications.find(m => m.id === editMedicationId);
       if (medToEdit) { 
         const { id, ...rest } = medToEdit; 
-        setFormData({ ...rest, patientId: targetPatientId });
+        const safePatientId: string = targetPatientId !== null ? targetPatientId : '';
+        setFormData({ ...rest, patientId: safePatientId });
         // Seed all steppers from existing values
         const parts = (rest.dosage || '1 compressa').split(' ');
         const qty = parseFloat(parts[0]) || 1;
