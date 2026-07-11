@@ -30,6 +30,7 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
   const [thresholdQty, setThresholdQty] = useState<number | ''>(5);
   // When true the user has typed their own threshold → skip auto-suggest
   const [thresholdManuallySet, setThresholdManuallySet] = useState(false);
+  const [reminderMinutesBefore, setReminderMinutesBefore] = useState(0);
 
   const syncDosage = (qty: number, unit: string) => {
     setFormData(prev => ({ ...prev, dosage: `${qty} ${unit}` }));
@@ -76,6 +77,7 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
         setDosageUnit(unit);
         setStockQty(rest.remainingDoses ?? 0);
         setThresholdQty(rest.lowStockThreshold ?? 5);
+        setReminderMinutesBefore(rest.reminderMinutesBefore ?? 0);
         // Don't auto-override an existing medication's threshold
         setThresholdManuallySet(true);
       }
@@ -128,6 +130,7 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
         // Normalise fields that may hold an empty string while the user is typing
         dosage: `${typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 1} ${dosageUnit}`,
         lowStockThreshold: typeof thresholdQty === 'number' && thresholdQty >= 1 ? thresholdQty : 1,
+        reminderMinutesBefore,
       };
 
       if (editMedicationId) {
@@ -369,6 +372,35 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
                     ? `Avviso con circa ${days} ${days === 1 ? 'giorno' : 'giorni'} di scorta rimasti${thresholdManuallySet ? '' : ' (auto)'}`
                     : 'Notifica quando la scorta scende sotto questa soglia';
                 })()}
+              </p>
+            </div>
+
+            {/* Reminder lead time — how many minutes before the dose to notify */}
+            <div className="space-y-2">
+              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Promemoria Anticipato</label>
+              <div className="flex flex-wrap gap-2">
+                {([0,5,10,15,30,60] as const).map(mins => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => {
+                      setReminderMinutesBefore(mins);
+                      setFormData(p => ({ ...p, reminderMinutesBefore: mins }));
+                    }}
+                    className={`px-4 py-2 rounded-xl text-[11px] font-black transition-all border ${
+                      reminderMinutesBefore === mins
+                        ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                        : settings.isDarkMode ? 'bg-[#02140d] text-emerald-500/60 border-[#082b1d]' : 'bg-white text-slate-500 border-slate-200'
+                    }`}
+                  >
+                    {mins === 0 ? 'Esatto' : mins === 60 ? '1 ora' : `${mins} min`}
+                  </button>
+                ))}
+              </div>
+              <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                {reminderMinutesBefore === 0
+                  ? "Notifica all'orario esatto della dose"
+                  : `Notifica ${reminderMinutesBefore === 60 ? '1 ora' : `${reminderMinutesBefore} minuti`} prima dell'orario`}
               </p>
             </div>
           </div>

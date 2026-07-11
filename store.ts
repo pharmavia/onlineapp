@@ -554,7 +554,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
               instructions: m.instructions, frequency: m.frequency, times: m.times,
               days: m.days || [], remainingDoses: m.remaining_doses || 0, totalDoses: m.total_doses || 0,
               lowStockThreshold: m.low_stock_threshold ?? 5,
-              isArchived: m.is_archived, addedBy: m.added_by, preferredPharmacyId: m.preferred_pharmacy_id
+              isArchived: m.is_archived, addedBy: m.added_by, preferredPharmacyId: m.preferred_pharmacy_id,
+              reminderMinutesBefore: m.reminder_minutes_before ?? 0,
             })) || [],
             connections: conns.data?.map(c => ({
               caregiverId: c.caregiver_id, patientId: c.patient_id, caregiverName: c.caregiver_name,
@@ -695,7 +696,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                     dosage: med.dosage,
                     time: t,
                     date: dateObj.str,
-                    status: 'SCHEDULED'
+                    status: 'SCHEDULED',
+                    // Snapshot the reminder lead-time so future medication edits
+                    // don’t silently change already-generated reminders.
+                    reminder_minutes_before: med.reminderMinutesBefore ?? 0,
                   });
                 } else if (exists.status === 'SCHEDULED') {
                   const doseDateTime = new Date(`${exists.date}T${exists.time}:00`);
@@ -1254,7 +1258,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           times: med.times, days: med.days, remaining_doses: med.remainingDoses, total_doses: med.totalDoses,
           low_stock_threshold: med.lowStockThreshold ?? 5,
           added_by: med.addedBy || null,
-          preferred_pharmacy_id: med.preferredPharmacyId || null, is_archived: false
+          preferred_pharmacy_id: med.preferredPharmacyId || null,
+          reminder_minutes_before: med.reminderMinutesBefore ?? 0,
+          is_archived: false
         });
         if (error) {
           console.error("Add medication error:", error);
@@ -1278,6 +1284,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (updates.lowStockThreshold !== undefined) dbUpdates.low_stock_threshold = updates.lowStockThreshold;
         if (updates.preferredPharmacyId !== undefined) dbUpdates.preferred_pharmacy_id = updates.preferredPharmacyId || null;
         if (updates.isArchived !== undefined) dbUpdates.is_archived = updates.isArchived;
+        if (updates.reminderMinutesBefore !== undefined) dbUpdates.reminder_minutes_before = updates.reminderMinutesBefore;
         const { error } = await supabase.from('medications').update(dbUpdates).eq('id', id);
         if (error) {
           console.error("Update medication error:", error);

@@ -63,6 +63,12 @@ function minutesToTimeStr(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+/** HH:MM string → minutes from midnight */
+function timeToMins(t: string): number {
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+}
+
 /**
  * Query SCHEDULED doses with an optional reminder_sent=false filter.
  * If the column doesn’t exist yet (07_DOSE_REMINDERS.sql not run), the query
@@ -157,10 +163,26 @@ serve(async (req) => {
     // pg_cron scheduling variance so a dose at 18:15 is never missed when the
     // cron fires at 18:16. reminder_sent=true is written immediately to prevent
     // duplicate notifications on the next cron run.
-    const windowStart = minutesToTimeStr(minutesFromMidnight - 2);
-    const windowEnd   = minutesToTimeStr(minutesFromMidnight + 5);
+    // ── Upcoming doses ─────────────────────────────────────────────────────────
+    //
+    // Cron now runs every minute (see 08_NOTIFICATION_CLEANUP.sql).
+    // Each dose stores reminder_minutes_before (e.g. 10 → notify 10 min early).
+    // Effective notify time = dose.time − reminder_minutes_before.
+    //
+    // Pre-filter: broad window [now-1, now+62] covers all possible offsets 0-60.
+    // JS filter: exact ±1-minute check on the computed notify time handles
+    // the per-dose offset precisely while keeping the DB scan narrow.
+    const broadStart = minutesToTimeStr(minutesFromMidnight - 1);
+    const broadEnd   = minutesToTimeStr(minutesFromMidnight + 62);
 
-    const upcoming        = await queryDoses(supabase, { date, timeGte: windowStart, timeLte: windowEnd });
+    const candidates      = await queryDoses(supabase, { date, timeGte: broadStart, timeLte: broadEnd });
+    const upcoming        = candidates.filter((d: any) => {
+      const offset     = d.reminder_minutes_before ?? 0;
+      const notifyMins = ((timeToMins(d.time) - offset) + 1440) % 1440;
+      const diff       = notifyMins - minutesFromMidnight;
+      return diff >= -1 && diff <= 1; // ±1 min tolerance for pg_cron jitter
+    });
+
     const missedToday     = minutesFromMidnight >= 120
       ? await queryDoses(supabase, { date, timeLte: minutesToTimeStr(minutesFromMidnight - 120) })
       : [];
@@ -170,7 +192,11 @@ serve(async (req) => {
     let remindersSent = 0;
 
     for (const dose of upcoming) {
-      await notifyUser(dose.patient_id, '💊 Promemoria Farmaco', `${dose.medication_name} (${dose.dosage})`, `È il momento di prendere ${dose.medication_name} (${dose.dosage}).`);
+      const offset = dose.reminder_minutes_before ?? 0;
+      const body   = offset > 0
+        ? `Tra ${offset} min: ${dose.medication_name} (${dose.dosage})`
+        : `Adesso: ${dose.medication_name} (${dose.dosage})`;
+      await notifyUser(dose.patient_id, '💊 Promemoria Farmaco', body, `È il momento di prendere ${dose.medication_name} (${dose.dosage}).`);
       await patchDose(supabase, dose.id, { reminder_sent: true });
       remindersSent++;
     }
@@ -186,7 +212,7 @@ serve(async (req) => {
       remindersSent++;
     }
 
-    return new Response(JSON.stringify({ success: true, remindersSent, upcoming: upcoming.length, missed: allMissed.length, checkedAt: new Date().toISOString(), italyTime: nowStr, italyDate: date, window: `${windowStart} → ${windowEnd}` }), { headers: { ...CORS, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ success: true, remindersSent, upcoming: upcoming.length, missed: allMissed.length, checkedAt: new Date().toISOString(), italyTime: nowStr, italyDate: date }), { headers: { ...CORS, 'Content-Type': 'application/json' } });
   } catch (err) {
     console.error('[send-dose-reminders]', err);
     return new Response(JSON.stringify({ error: String(err) }), { status: 500, headers: CORS });

@@ -56,6 +56,7 @@ export interface Medication {
   addedBy: string;
   isArchived?: boolean;
   preferredPharmacyId?: string;
+  reminderMinutesBefore?: number;
 }
 
 export interface Dose {
