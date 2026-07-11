@@ -140,7 +140,7 @@ interface PharmaviaState {
   savedAccounts: { email: string; name: string }[];
   forgotPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   seedDemoData: (caseIndex: number) => void;
-  subscribeToPush: () => Promise<void>;
+  subscribeToPush: () => Promise<{ saved: boolean; reason?: string }>;
 }
 
 export const usePharmaviaStore = create<PharmaviaState>()(
@@ -2196,18 +2196,22 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
       subscribeToPush: async () => {
         const user = get().currentUser;
-        if (!user) return;
+        if (!user) return { saved: false, reason: 'not_logged_in' };
 
-        // Request OS-level notification permission
-        if (!('Notification' in window)) return;
+        // Request OS-level notification permission.
+        // NOTE: browsers block this dialog unless called from a user gesture;
+        // if permission is already 'granted' it resolves immediately (no dialog).
+        if (!('Notification' in window)) return { saved: false, reason: 'no_notification_api' };
         const permission = await Notification.requestPermission();
-        if (permission !== 'granted') return;
+        if (permission !== 'granted') return { saved: false, reason: `permission_${permission}` };
 
         // Register a Web Push subscription so the device receives pushes even
         // when the app is closed.  The VAPID public key is NOT secret — it is safe
         // to hard-code here so the subscription works regardless of whether the
         // Vercel VITE_VAPID_PUBLIC_KEY env-var has been set.
-        if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+          return { saved: false, reason: 'no_push_api' };
+        }
 
         const VAPID_PUBLIC_HARDCODED = 'BA-cPbg8EwNSabMl8Ge5rF13EuG9UE9gTfURDSwNRnbOjiga4mgRogiZuYJBMPZLCkpC27tNfj5bU0j9BxFfQDA';
         const vapidKey = (import.meta as any).env?.VITE_VAPID_PUBLIC_KEY || VAPID_PUBLIC_HARDCODED;
@@ -2224,13 +2228,26 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           }
           const { endpoint } = sub;
           const keys = (sub.toJSON() as any).keys || {};
+
+          // Verify keys exist before saving — an empty subscription object means
+          // the browser denied push even though Notification.permission is 'granted'
+          if (!keys.p256dh || !keys.auth) {
+            console.warn('[PWA] Push subscription missing encryption keys — cannot save');
+            return { saved: false, reason: 'missing_keys' };
+          }
+
           const { error } = await supabase.from('push_subscriptions').upsert(
             { user_id: user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth },
             { onConflict: 'endpoint' }
           );
-          if (error) console.warn('[PWA] Push subscription save failed:', error.message);
-        } catch (e) {
+          if (error) {
+            console.warn('[PWA] Push subscription save failed:', error.code, error.message);
+            return { saved: false, reason: error.message };
+          }
+          return { saved: true };
+        } catch (e: any) {
           console.warn('[PWA] Push subscription failed:', e);
+          return { saved: false, reason: e?.message || String(e) };
         }
       },
       forgotPassword: async (email) => {

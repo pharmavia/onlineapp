@@ -1169,13 +1169,13 @@ const PharmacyDashboard: React.FC = () => {
                            return;
                          }
                          const { subscribeToPush } = usePharmaviaStore.getState();
-                         await subscribeToPush();
-                         if (Notification.permission === 'granted') {
+                         const result = await subscribeToPush();
+                         if (result.saved) {
                            setToast('Notifiche abilitate su questo dispositivo!', 'success');
                          } else if (Notification.permission === 'denied') {
                            setToast('Notifiche bloccate. Abilitale nelle impostazioni del browser.', 'error');
-                         } else {
-                           setToast('Autorizzazione notifiche richiesta.', 'info');
+                         } else if (result.reason && !result.reason.startsWith('not_')) {
+                           setToast(`Errore: ${result.reason}`, 'error');
                          }
                        }}
                        className={`px-5 py-3 rounded-xl font-bold text-[11px] uppercase tracking-wider shadow-lg flex items-center space-x-2 hover:opacity-90 active:scale-95 transition-all ${

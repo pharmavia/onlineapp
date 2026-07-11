@@ -18,8 +18,14 @@ const Profile: React.FC = () => {
     generatePatientCode, requests, pharmacies, requestHubDisconnection,
     connections, hubRequests, updateAvatar, deleteConnection, updateConnection,
     sendConnectionRequest, toggleTheme, isInitialDataLoading, deleteAccount, setToast,
-    updateShowIntro, sendSOS, immediateDisconnect, updateMyProfile
+    updateShowIntro, sendSOS, immediateDisconnect, updateMyProfile, subscribeToPush
   } = usePharmaviaStore();
+
+  // Track live push-permission state so the toggle reflects reality after the
+  // user taps it without requiring a page reload.
+  const [pushGranted, setPushGranted] = useState(
+    typeof Notification !== 'undefined' && Notification.permission === 'granted'
+  );
 
   const handleSOS = () => {
     sendSOS();
@@ -544,6 +550,48 @@ const Profile: React.FC = () => {
         
         <SettingRow icon={SunMoon} label={settings.language === 'IT' ? 'Modalità Scura' : 'Dark Mode'} value={settings.isDarkMode} onClick={toggleTheme} isDarkMode={settings.isDarkMode} />
         <SettingRow icon={Languages} label={settings.language === 'IT' ? 'Lingua: Italiano' : 'Language: English'} value={settings.language === 'EN'} onClick={() => updateSettings({ language: settings.language === 'IT' ? 'EN' : 'IT' })} isDarkMode={settings.isDarkMode} />
+        <SettingRow
+          icon={Bell}
+          label={settings.language === 'IT' ? 'Notifiche Push' : 'Push Notifications'}
+          value={pushGranted}
+          isDarkMode={settings.isDarkMode}
+          onClick={async () => {
+            if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+              setToast(
+                settings.language === 'IT'
+                  ? 'Notifiche bloccate. Abilitale nelle impostazioni del browser.'
+                  : 'Notifications blocked. Enable them in browser settings.',
+                'error'
+              );
+              return;
+            }
+            const result = await subscribeToPush();
+            if (result.saved) {
+              setPushGranted(true);
+              setToast(
+                settings.language === 'IT' ? 'Notifiche push attive su questo dispositivo! ✅' : 'Push notifications enabled on this device! ✅',
+                'success'
+              );
+            } else if (result.reason?.startsWith('permission_')) {
+              setPushGranted(false);
+              setToast(
+                settings.language === 'IT'
+                  ? 'Autorizzazione negata. Controlla le impostazioni del browser.'
+                  : 'Permission denied. Check your browser settings.',
+                'error'
+              );
+            } else if (result.reason === 'not_logged_in' || result.reason === 'no_push_api' || result.reason === 'no_notification_api') {
+              // silently ignore — not actionable by the user
+            } else {
+              setToast(
+                settings.language === 'IT'
+                  ? `Errore registrazione notifiche: ${result.reason}`
+                  : `Notification registration error: ${result.reason}`,
+                'error'
+              );
+            }
+          }}
+        />
       </section>
 
       <section className={`rounded-2xl border overflow-hidden ${rowBg} shadow-xl`}>
