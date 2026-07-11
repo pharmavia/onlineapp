@@ -458,7 +458,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
       fetchInitialData: async (force = false) => {
         const user = get().currentUser;
-        if (!user || get().isInitialDataLoading) return;
+        if (!user) return;
+        // Block concurrent non-forced fetches (e.g. rapid Realtime events) but
+        // always allow force=true so the post-login App.tsx sync is never skipped
+        // even when login() has already set isInitialDataLoading:true.
+        if (!force && get().isInitialDataLoading) return;
 
         // Throttle background fetches
         const nowTime = Date.now();
@@ -1446,6 +1450,18 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const currentDose = get().doses.find(d => d.id === doseId);
         if (!currentDose || currentDose.status === status) return;
 
+        // Pre-flight: block if the package doesn't have enough units for this dose.
+        // Stock tracking is only active when totalDoses > 0 (set during medication setup).
+        if (status === DoseStatus.TAKEN) {
+          const stockMed = get().medications.find(m => m.id === currentDose.medicationId);
+          if (stockMed && stockMed.totalDoses > 0) {
+            const doseUnits = parseFloat(currentDose.dosage) || 1;
+            if (stockMed.remainingDoses < doseUnits) {
+              throw new Error('INSUFFICIENT_STOCK');
+            }
+          }
+        }
+
         const updates: any = { status };
         if (status === DoseStatus.TAKEN) {
           updates.taken_by = user?.id;
@@ -1462,8 +1478,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
            // Auto-decrement remaining_doses when a dose is taken
            if (status === DoseStatus.TAKEN) {
              const med = get().medications.find(m => m.id === currentDose.medicationId);
-             if (med && med.remainingDoses > 0) {
-               const newRemaining = Math.max(0, med.remainingDoses - 1);
+             if (med && med.totalDoses > 0 && med.remainingDoses > 0) {
+               const doseUnits = parseFloat(currentDose.dosage) || 1;
+               const newRemaining = Math.max(0, med.remainingDoses - doseUnits);
                await supabase.from('medications')
                  .update({ remaining_doses: newRemaining })
                  .eq('id', med.id);
@@ -1502,6 +1519,18 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           taken_at: null
         }).eq('id', doseId);
         if (!error) {
+           // Restore units when a TAKEN dose is un-confirmed
+           if (currentDose?.status === DoseStatus.TAKEN) {
+             const med = get().medications.find(m => m.id === currentDose.medicationId);
+             if (med && med.totalDoses > 0) {
+               const doseUnits = parseFloat(currentDose.dosage) || 1;
+               const restored = Math.min(med.totalDoses, med.remainingDoses + doseUnits);
+               await supabase.from('medications').update({ remaining_doses: restored }).eq('id', med.id);
+               set(state => ({
+                 medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: restored } : m)
+               }));
+             }
+           }
            await get().fetchInitialData(true);
         } else {
            // Revert

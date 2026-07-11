@@ -541,6 +541,10 @@ const App: React.FC = () => {
     if (onboarded && currentUser?.id) {
       if (!syncRef.current) {
         syncRef.current = true;
+        // Always show the loading gate during the initial sync so screens never
+        // render with empty arrays — this matters both on first mount and after
+        // a logout + re-login where isSyncing was previously reset to false.
+        setIsSyncing(true);
         const cleanup = setupRealtimeListeners();
         const failsafe = setTimeout(() => setIsSyncing(false), 3000);
         fetchInitialData(true)

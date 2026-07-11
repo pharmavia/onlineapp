@@ -23,22 +23,21 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
   const [saveError, setSaveError] = useState('');
 
   // Separate dosage qty/unit state to avoid number-input keyboard issues on iOS
-  const [dosageQty, setDosageQty] = useState(1);
+  // Direct numeric inputs — number | '' allows clearing the field while typing
+  const [dosageQty, setDosageQty] = useState<number | ''>(1);
   const [dosageUnit, setDosageUnit] = useState('compressa');
-  // Stock stepper — no keyboard
-  const [stockQty, setStockQty] = useState(0);
-  const [thresholdQty, setThresholdQty] = useState(5);
+  const [stockQty, setStockQty] = useState<number | ''>(0);
+  const [thresholdQty, setThresholdQty] = useState<number | ''>(5);
+  // When true the user has typed their own threshold → skip auto-suggest
+  const [thresholdManuallySet, setThresholdManuallySet] = useState(false);
 
   const syncDosage = (qty: number, unit: string) => {
     setFormData(prev => ({ ...prev, dosage: `${qty} ${unit}` }));
   };
-  const incDosage = () => { const n = Math.min(dosageQty + 0.5, 20); setDosageQty(n); syncDosage(n, dosageUnit); };
-  const decDosage = () => { const n = Math.max(dosageQty - 0.5, 0.5); setDosageQty(n); syncDosage(n, dosageUnit); };
 
-  const incStock = () => { const n = stockQty + 1; setStockQty(n); setFormData(p => ({ ...p, totalDoses: n, remainingDoses: n })); };
-  const decStock = () => { const n = Math.max(stockQty - 1, 0); setStockQty(n); setFormData(p => ({ ...p, totalDoses: n, remainingDoses: n })); };
-  const incThreshold = () => { const n = thresholdQty + 1; setThresholdQty(n); setFormData(p => ({ ...p, lowStockThreshold: n })); };
-  const decThreshold = () => { const n = Math.max(thresholdQty - 1, 1); setThresholdQty(n); setFormData(p => ({ ...p, lowStockThreshold: n })); };
+  // Auto threshold = 7 days of doses → sensible low-stock headroom for re-ordering
+  const computeAutoThreshold = (dQty: number, times: string[]) =>
+    Math.max(1, Math.ceil(dQty * Math.max(1, times.length) * 7));
 
   const isCaregiver = currentUser?.role === UserRole.CAREGIVER;
   const targetPatientId = isCaregiver ? activePatientId : (currentUser?.id || '');
@@ -77,6 +76,8 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
         setDosageUnit(unit);
         setStockQty(rest.remainingDoses ?? 0);
         setThresholdQty(rest.lowStockThreshold ?? 5);
+        // Don't auto-override an existing medication's threshold
+        setThresholdManuallySet(true);
       }
     } else {
       setFormData(prev => ({ 
@@ -88,6 +89,17 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
       }));
     }
   }, [editMedicationId, medications, targetPatientId, isHubPatient, userHubId, currentUser]);
+
+  // Whenever dosage quantity or schedule changes, refresh the auto-suggested threshold
+  // (skipped once the user has manually typed their own value)
+  useEffect(() => {
+    if (thresholdManuallySet) return;
+    const dQty = typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 1;
+    const t = computeAutoThreshold(dQty, formData.times);
+    setThresholdQty(t);
+    setFormData(p => ({ ...p, lowStockThreshold: t }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dosageQty, formData.times.length, thresholdManuallySet]);
 
   const handleSave = async () => {
     if (isSaving) return;
@@ -112,7 +124,10 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
       const finalMedData = { 
         ...formData, 
         patientId: targetPatientId,
-        addedBy: currentUser?.id || formData.addedBy
+        addedBy: currentUser?.id || formData.addedBy,
+        // Normalise fields that may hold an empty string while the user is typing
+        dosage: `${typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 1} ${dosageUnit}`,
+        lowStockThreshold: typeof thresholdQty === 'number' && thresholdQty >= 1 ? thresholdQty : 1,
       };
 
       if (editMedicationId) {
@@ -175,30 +190,34 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
               />
             </div>
 
-            {/* Dosage — stepper + unit, NO keyboard */}
+            {/* Dosage — direct number input + unit dropdown */}
             <div className="space-y-2">
               <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Dosaggio per Assunzione</label>
               <div className="flex gap-3 items-stretch">
-                {/* Stepper — no text input, no keyboard */}
-                <div className={`flex items-center rounded-xl border-2 overflow-hidden shrink-0 ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d]' : 'border-slate-200 bg-white'}`}>
-                  <button
-                    type="button"
-                    onPointerDown={e => { e.preventDefault(); decDosage(); }}
-                    className={`w-11 h-full flex items-center justify-center text-xl font-black transition-colors active:bg-emerald-500/10 select-none ${settings.isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}
-                  >−</button>
-                  <div className={`w-14 text-center py-4 text-xl font-black border-x-2 ${settings.isDarkMode ? 'border-[#082b1d] text-white' : 'border-slate-200 text-slate-900'}`}>
-                    {dosageQty % 1 === 0 ? dosageQty : dosageQty.toFixed(1)}
-                  </div>
-                  <button
-                    type="button"
-                    onPointerDown={e => { e.preventDefault(); incDosage(); }}
-                    className={`w-11 h-full flex items-center justify-center text-xl font-black transition-colors active:bg-emerald-500/10 select-none ${settings.isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}
-                  >+</button>
-                </div>
+                {/* Number input — accepts decimals, no free text */}
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0.5"
+                  step="0.5"
+                  value={dosageQty}
+                  placeholder="1"
+                  onChange={e => {
+                    const raw = e.target.value;
+                    if (raw === '') { setDosageQty(''); return; }
+                    const n = parseFloat(raw);
+                    if (!isNaN(n) && n > 0) { setDosageQty(n); syncDosage(n, dosageUnit); }
+                  }}
+                  className={`w-28 text-center p-4 rounded-xl border-2 text-2xl font-black outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
+                />
                 {/* Unit dropdown */}
                 <select
                   value={dosageUnit}
-                  onChange={e => { setDosageUnit(e.target.value); syncDosage(dosageQty, e.target.value); }}
+                  onChange={e => {
+                    const unit = e.target.value;
+                    setDosageUnit(unit);
+                    syncDosage(typeof dosageQty === 'number' ? dosageQty : 1, unit);
+                  }}
                   className={`flex-1 p-4 rounded-xl border-2 font-bold text-sm outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
                 >
                   <option value="compressa">Compressa / Pillola</option>
@@ -280,46 +299,77 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
               </div>
             </div>
 
-            {/* Stock stepper */}
+            {/* Stock — direct number input */}
             <div className="space-y-2">
-              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Scorta Disponibile (Unità)</label>
-              <div className={`flex items-center rounded-xl border-2 overflow-hidden ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d]' : 'border-slate-200 bg-white'}`}>
-                <button
-                  type="button"
-                  onPointerDown={e => { e.preventDefault(); decStock(); }}
-                  className={`w-14 py-4 flex items-center justify-center text-xl font-black active:bg-emerald-500/10 select-none ${settings.isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}
-                >−</button>
-                <div className={`flex-1 text-center py-4 text-3xl font-black border-x-2 ${settings.isDarkMode ? 'border-[#082b1d] text-white' : 'border-slate-200 text-slate-900'}`}>
-                  {stockQty}
-                </div>
-                <button
-                  type="button"
-                  onPointerDown={e => { e.preventDefault(); incStock(); }}
-                  className={`w-14 py-4 flex items-center justify-center text-xl font-black active:bg-emerald-500/10 select-none ${settings.isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}
-                >+</button>
-              </div>
-              <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Quante unità hai adesso in casa</p>
+              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Scorta Disponibile (Unità nel Pacchetto)</label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min="0"
+                step="1"
+                value={stockQty}
+                placeholder="0"
+                onChange={e => {
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    setStockQty('');
+                    setFormData(p => ({ ...p, totalDoses: 0, remainingDoses: 0 }));
+                    return;
+                  }
+                  const n = parseInt(raw, 10);
+                  if (!isNaN(n) && n >= 0) {
+                    setStockQty(n);
+                    setFormData(p => ({ ...p, totalDoses: n, remainingDoses: n }));
+                  }
+                }}
+                className={`w-full text-center p-4 rounded-xl border-2 text-3xl font-black outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
+              />
+              <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                {(() => {
+                  const dQty = typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 0;
+                  const total = typeof stockQty === 'number' ? stockQty : 0;
+                  const perDay = Math.max(1, formData.times.length) * dQty;
+                  const days = perDay > 0 && total > 0 ? Math.floor(total / perDay) : null;
+                  return days !== null
+                    ? `Scorta per circa ${days} ${days === 1 ? 'giorno' : 'giorni'} di terapia`
+                    : 'Quante unità hai adesso in casa';
+                })()}
+              </p>
             </div>
 
-            {/* Low-stock threshold stepper */}
+            {/* Low-stock threshold — direct number input (auto-suggested, overridable) */}
             <div className="space-y-2">
               <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Notifica Scorta Bassa Sotto</label>
-              <div className={`flex items-center rounded-xl border-2 overflow-hidden ${settings.isDarkMode ? 'border-amber-500/20 bg-amber-500/5' : 'border-amber-200 bg-amber-50'}`}>
-                <button
-                  type="button"
-                  onPointerDown={e => { e.preventDefault(); decThreshold(); }}
-                  className={`w-14 py-4 flex items-center justify-center text-xl font-black active:bg-amber-500/20 select-none ${settings.isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}
-                >−</button>
-                <div className={`flex-1 text-center py-4 text-3xl font-black border-x-2 ${settings.isDarkMode ? 'border-amber-500/20 text-amber-400' : 'border-amber-200 text-amber-700'}`}>
-                  {thresholdQty}
-                </div>
-                <button
-                  type="button"
-                  onPointerDown={e => { e.preventDefault(); incThreshold(); }}
-                  className={`w-14 py-4 flex items-center justify-center text-xl font-black active:bg-amber-500/20 select-none ${settings.isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}
-                >+</button>
-              </div>
-              <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Ricevi una notifica quando la scorta scende sotto questa soglia</p>
+              <input
+                type="number"
+                inputMode="numeric"
+                min="1"
+                step="1"
+                value={thresholdQty}
+                placeholder="1"
+                onChange={e => {
+                  const raw = e.target.value;
+                  if (raw === '') { setThresholdQty(''); setThresholdManuallySet(true); return; }
+                  const n = parseInt(raw, 10);
+                  if (!isNaN(n) && n >= 1) {
+                    setThresholdQty(n);
+                    setThresholdManuallySet(true);
+                    setFormData(p => ({ ...p, lowStockThreshold: n }));
+                  }
+                }}
+                className={`w-full text-center p-4 rounded-xl border-2 text-3xl font-black outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-amber-500/20 bg-amber-500/5 text-amber-400' : 'border-amber-200 bg-amber-50 text-amber-700'}`}
+              />
+              <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                {(() => {
+                  const dQty = typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 0;
+                  const thr = typeof thresholdQty === 'number' ? thresholdQty : 0;
+                  const perDay = Math.max(1, formData.times.length) * dQty;
+                  const days = perDay > 0 && thr > 0 ? Math.ceil(thr / perDay) : null;
+                  return days !== null
+                    ? `Avviso con circa ${days} ${days === 1 ? 'giorno' : 'giorni'} di scorta rimasti${thresholdManuallySet ? '' : ' (auto)'}`
+                    : 'Notifica quando la scorta scende sotto questa soglia';
+                })()}
+              </p>
             </div>
           </div>
         )}
@@ -330,7 +380,7 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
         {step === 1 ? (
           <button
             type="button"
-            disabled={!formData.name || !formData.dosage}
+            disabled={!formData.name || typeof dosageQty !== 'number' || dosageQty <= 0}
             onClick={() => setStep(2)}
             className="w-full py-5 bg-emerald-500 text-white rounded-xl font-black text-base flex items-center justify-center space-x-3 shadow-lg shadow-emerald-500/20 active:scale-95 disabled:opacity-30 transition-all"
           >

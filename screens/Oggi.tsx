@@ -108,12 +108,15 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
     
     try {
       await updateDoseStatus(did, DoseStatus.TAKEN, targetPatientId);
-    } catch (err) {
+    } catch (err: any) {
       setLocalTakenIds(prev => {
         const next = new Set(prev);
         next.delete(did);
         return next;
       });
+      if (err?.message === 'INSUFFICIENT_STOCK') {
+        setToast('Scorta insufficiente — acquista nuove unità prima di confermare la dose', 'error');
+      }
     } finally {
       setUpdatingDoseId(null);
     }
@@ -325,6 +328,11 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
                 const isUpdating = updatingDoseId === dose.id;
                 const isExpanded = expandedDoseId === dose.id;
                 const med = medications.find(m => m.id === dose.medicationId);
+                // Stock tracking is active only when totalDoses > 0
+                const doseUnits = parseFloat(dose.dosage) || 1;
+                const stockTracked = (med?.totalDoses ?? 0) > 0;
+                const hasEnoughStock = !stockTracked || (med?.remainingDoses ?? 0) >= doseUnits;
+                const isStockLow = stockTracked && hasEnoughStock && (med?.remainingDoses ?? 0) < (med?.lowStockThreshold ?? 5);
                 
                 const takenByUser = dose.takenBy ? registeredUsers.find(u => u.id === dose.takenBy) : null;
                 const takenByName = takenByUser ? takenByUser.name : (dose.takenBy === currentUser?.id ? currentUser?.name : "Utente");
@@ -340,15 +348,20 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
                       <div className="flex items-center justify-between w-full">
                         <div className="flex items-center space-x-3 flex-1 min-w-0">
                           <button 
-                            onClick={(e) => { e.stopPropagation(); if(!isTaken) handleTaken(dose.id); }}
-                            disabled={isTaken || isUpdating || (isCaregiver && !caregiverPermissions?.confirm)}
-                            className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 transition-all ${isTaken ? 'bg-emerald-500 text-white' : isMissed ? 'bg-rose-500/10 text-rose-500' : 'bg-emerald-500/10 text-emerald-500'}`}
+                            onClick={(e) => { e.stopPropagation(); if(!isTaken && hasEnoughStock) handleTaken(dose.id); }}
+                            disabled={isTaken || isUpdating || !hasEnoughStock || (isCaregiver && !caregiverPermissions?.confirm)}
+                            className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 transition-all ${isTaken ? 'bg-emerald-500 text-white' : !hasEnoughStock ? 'bg-red-500/10 text-red-500 cursor-not-allowed' : isMissed ? 'bg-rose-500/10 text-rose-500' : 'bg-emerald-500/10 text-emerald-500'}`}
                           >
-                            {isUpdating ? <Loader2 size={14} className="animate-spin" /> : isTaken ? <Check size={18} strokeWidth={4} /> : isMissed ? <AlertTriangle size={16} /> : <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full" />}
+                            {isUpdating ? <Loader2 size={14} className="animate-spin" /> : isTaken ? <Check size={18} strokeWidth={4} /> : !hasEnoughStock ? <AlertTriangle size={16} /> : isMissed ? <AlertTriangle size={16} /> : <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full" />}
                           </button>
                           <div className="flex-1 min-w-0">
                             <h4 className={`font-bold text-sm leading-tight ${textColor} truncate`}>{dose.medicationName}</h4>
                             <p className="text-[10px] opacity-40 font-medium">{dose.dosage}</p>
+                            {stockTracked && (
+                              <p className={`text-[9px] font-black mt-0.5 ${!hasEnoughStock ? 'text-red-500' : isStockLow ? 'text-amber-500' : 'text-emerald-500/30'}`}>
+                                {!hasEnoughStock ? '✕ Scorta esaurita' : `${med!.remainingDoses} un. rimaste`}
+                              </p>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center space-x-3">
@@ -397,11 +410,11 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-4 flex-1 mr-4 overflow-hidden">
                         <button 
-                          onClick={(e) => { e.stopPropagation(); if(!isTaken) handleTaken(dose.id); }}
-                          disabled={isTaken || isUpdating || (isCaregiver && !caregiverPermissions?.confirm)}
-                          className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 transition-all duration-300 shadow-sm ${isTaken ? 'bg-emerald-500 text-white shadow-emerald-500/20' : isMissed ? 'bg-rose-500/10 text-rose-500 border border-rose-500/10' : (isCaregiver && !caregiverPermissions?.confirm) ? 'bg-slate-500/10 text-slate-500 border border-slate-500/10 opacity-30' : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/10 hover:bg-emerald-500 hover:text-white active:scale-90'}`}
+                          onClick={(e) => { e.stopPropagation(); if(!isTaken && hasEnoughStock) handleTaken(dose.id); }}
+                          disabled={isTaken || isUpdating || !hasEnoughStock || (isCaregiver && !caregiverPermissions?.confirm)}
+                          className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 transition-all duration-300 shadow-sm ${isTaken ? 'bg-emerald-500 text-white shadow-emerald-500/20' : !hasEnoughStock ? 'bg-red-500/10 text-red-500 border border-red-500/20 cursor-not-allowed' : isMissed ? 'bg-rose-500/10 text-rose-500 border border-rose-500/10' : (isCaregiver && !caregiverPermissions?.confirm) ? 'bg-slate-500/10 text-slate-500 border border-slate-500/10 opacity-30' : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/10 hover:bg-emerald-500 hover:text-white active:scale-90'}`}
                         >
-                          {isUpdating ? <Loader2 size={24} className="animate-spin" /> : isTaken ? <Check size={28} strokeWidth={4} /> : isMissed ? <AlertTriangle size={24} strokeWidth={3} /> : <div className="w-3 h-3 bg-emerald-500 rounded-full animate-pulse" />}
+                          {isUpdating ? <Loader2 size={24} className="animate-spin" /> : isTaken ? <Check size={28} strokeWidth={4} /> : !hasEnoughStock ? <AlertTriangle size={24} strokeWidth={3} /> : isMissed ? <AlertTriangle size={24} strokeWidth={3} /> : <div className="w-3 h-3 bg-emerald-500 rounded-full animate-pulse" />}
                         </button>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center space-x-2">
@@ -409,6 +422,11 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
                             <button onClick={() => setExpandedDoseId(isExpanded ? null : dose.id)} className={`p-2 rounded-xl transition-all ${isExpanded ? 'bg-emerald-500/10 text-emerald-500 rotate-180' : 'text-emerald-500/40 hover:text-emerald-500'}`}><Info size={16} /></button>
                           </div>
                           <p className={`text-[11px] font-bold opacity-40 uppercase tracking-tight mt-0.5`}>{dose.dosage}</p>
+                          {stockTracked && (
+                            <p className={`text-[10px] font-black mt-0.5 ${!hasEnoughStock ? 'text-red-500' : isStockLow ? 'text-amber-500' : 'text-emerald-500/30'}`}>
+                              {!hasEnoughStock ? '✕ Scorta esaurita — riordina' : `${med!.remainingDoses} unità rimaste`}
+                            </p>
+                          )}
                         </div>
                       </div>
                       <div className={`flex flex-col items-end shrink-0`}>
