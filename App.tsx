@@ -584,6 +584,9 @@ const App: React.FC = () => {
           // Also refresh notifications specifically so cleared notifications
           // don't re-appear from localStorage if the DB delete hasn't landed yet
           usePharmaviaStore.getState().fetchNotifications(0);
+          // Re-register push subscription in case the browser renewed the endpoint
+          // while the app was in the background.
+          usePharmaviaStore.getState().subscribeToPush();
           usePharmaviaStore.setState({ supabaseOffline: false });
         }, 600);
       }

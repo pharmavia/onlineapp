@@ -1,7 +1,7 @@
 // PharmaVia — Scheduled Dose-Reminder Edge Function
 // Called every 5 minutes by pg_cron (see database/07_DOSE_REMINDERS.sql).
 // Can also be invoked manually for testing:
-//   curl -X POST https://<ref>.supabase.co/functions/v1/send-dose-reminders \
+//   curl -X POST https://pqgjokbzopqcodakfhtw.supabase.co/functions/v1/send-dose-reminders \
 //        -H "Authorization: Bearer <anon_key>"
 //
 // Required Supabase secrets (same as send-push):
@@ -63,6 +63,46 @@ function minutesToTimeStr(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+/**
+ * Query SCHEDULED doses with an optional reminder_sent=false filter.
+ * If the column doesn’t exist yet (07_DOSE_REMINDERS.sql not run), the query
+ * is retried without the filter so reminders still fire — just without dedup.
+ */
+async function queryDoses(
+  supabase: ReturnType<typeof createClient>,
+  filters: { date?: string; dateIn?: string[]; timeGte?: string; timeLte?: string },
+  withReminderSent = true,
+): Promise<any[]> {
+  let q = (supabase as any)
+    .from('doses')
+    .select('id, patient_id, medication_name, dosage, time, date')
+    .eq('status', 'SCHEDULED');
+
+  if (filters.date) q = q.eq('date', filters.date);
+  if (filters.dateIn) q = q.in('date', filters.dateIn);
+  if (filters.timeGte) q = q.gte('time', filters.timeGte);
+  if (filters.timeLte) q = q.lte('time', filters.timeLte);
+  if (withReminderSent) q = q.eq('reminder_sent', false);
+
+  const { data, error } = await q;
+
+  if (error) {
+    if (withReminderSent && (error.code === '42703' || error.message?.includes('reminder_sent'))) {
+      // Column doesn’t exist — run 07_DOSE_REMINDERS.sql to enable deduplication
+      console.warn('[send-dose-reminders] reminder_sent column missing — deduplication disabled until SQL migration is run');
+      return queryDoses(supabase, filters, false);
+    }
+    console.error('[send-dose-reminders] query error:', error.message);
+    return [];
+  }
+  return data ?? [];
+}
+
+/** Update a dose row; silently ignore column-not-found errors */
+async function patchDose(supabase: ReturnType<typeof createClient>, id: string, patch: Record<string, unknown>) {
+  await (supabase as any).from('doses').update(patch).eq('id', id);
+}
+
 // ── Main handler ──────────────────────────────────────────────────────────────
 
 serve(async (req) => {
@@ -100,143 +140,53 @@ serve(async (req) => {
     const { date, yesterday, timeStr: nowStr, minutesFromMidnight } = getItalyTime();
 
     // ── Helper: persist in-app notification + send Web Push to all devices ────
-    async function notifyUser(
-      userId: string,
-      title: string,
-      body: string,
-      message: string,
-    ): Promise<void> {
-      // Persist in notification centre (Realtime will surface it if app is open)
-      await supabase.from('user_notifications').insert({
-        user_id: userId, title, message, type: 'system', read: false,
-      });
-
-      // Fetch registered push subscriptions
-      const { data: subs } = await supabase
-        .from('push_subscriptions')
-        .select('id, endpoint, p256dh, auth')
-        .eq('user_id', userId);
-
+    async function notifyUser(userId: string, title: string, body: string, message: string): Promise<void> {
+      await (supabase as any).from('user_notifications').insert({ user_id: userId, title, message, type: 'system', read: false });
+      const { data: subs } = await (supabase as any).from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', userId);
       if (!subs?.length) return;
-
       const payload = JSON.stringify({ title, body, url: '/' });
       const expiredIds: string[] = [];
-
-      await Promise.allSettled(
-        subs.map(s =>
-          webpush
-            .sendNotification(
-              { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-              payload,
-            )
-            .catch((err: any) => {
-              if (err?.statusCode === 410) expiredIds.push(s.id); // subscription expired
-            }),
-        ),
-      );
-
-      if (expiredIds.length) {
-        await supabase.from('push_subscriptions').delete().in('id', expiredIds);
-      }
+      await Promise.allSettled(subs.map((s: any) =>
+        webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload)
+          .catch((err: any) => { if (err?.statusCode === 410) expiredIds.push(s.id); }),
+      ));
+      if (expiredIds.length) await (supabase as any).from('push_subscriptions').delete().in('id', expiredIds);
     }
 
-    // ── 1. Upcoming doses: due within the next 5 minutes ─────────────────────
-    //    Window: [now, now+5] — reminder_sent guards against re-delivery between runs
-    const windowEndStr = minutesToTimeStr(minutesFromMidnight + 5);
+    // Window: [now − 2 min, now + 5 min] — 2-minute backward tolerance absorbs
+    // pg_cron scheduling variance so a dose at 18:15 is never missed when the
+    // cron fires at 18:16. reminder_sent=true is written immediately to prevent
+    // duplicate notifications on the next cron run.
+    const windowStart = minutesToTimeStr(minutesFromMidnight - 2);
+    const windowEnd   = minutesToTimeStr(minutesFromMidnight + 5);
 
-    const { data: upcoming } = await supabase
-      .from('doses')
-      .select('id, patient_id, medication_name, dosage, time')
-      .eq('status', 'SCHEDULED')
-      .eq('date', date)
-      .eq('reminder_sent', false)
-      .gte('time', nowStr)
-      .lte('time', windowEndStr);
-
-    // ── 2. Missed today: 2+ hours past due, still SCHEDULED ──────────────────
-    //    Only meaningful if it's past 2 AM Italy time
-    const { data: missedToday } = minutesFromMidnight >= 120
-      ? await supabase
-          .from('doses')
-          .select('id, patient_id, medication_name, dosage, time')
-          .eq('status', 'SCHEDULED')
-          .eq('date', date)
-          .eq('reminder_sent', false)
-          .lte('time', minutesToTimeStr(minutesFromMidnight - 120))
-      : { data: [] as any[] };
-
-    // ── 3. Missed yesterday: any leftover SCHEDULED doses (entire day missed) ─
-    const { data: missedYesterday } = await supabase
-      .from('doses')
-      .select('id, patient_id, medication_name, dosage, time')
-      .eq('status', 'SCHEDULED')
-      .eq('date', yesterday)
-      .eq('reminder_sent', false);
-
-    const allMissed = [...(missedToday ?? []), ...(missedYesterday ?? [])];
+    const upcoming        = await queryDoses(supabase, { date, timeGte: windowStart, timeLte: windowEnd });
+    const missedToday     = minutesFromMidnight >= 120
+      ? await queryDoses(supabase, { date, timeLte: minutesToTimeStr(minutesFromMidnight - 120) })
+      : [];
+    const missedYesterday = await queryDoses(supabase, { dateIn: [yesterday] });
+    const allMissed       = [...missedToday, ...missedYesterday];
 
     let remindersSent = 0;
 
-    // ── Send upcoming reminders ───────────────────────────────────────────────
-    for (const dose of upcoming ?? []) {
-      await notifyUser(
-        dose.patient_id,
-        '💊 Promemoria Farmaco',
-        `${dose.medication_name} (${dose.dosage})`,
-        `È il momento di prendere ${dose.medication_name} (${dose.dosage}).`,
-      );
-      // Mark sent so the next cron run doesn't re-deliver
-      await supabase.from('doses').update({ reminder_sent: true }).eq('id', dose.id);
+    for (const dose of upcoming) {
+      await notifyUser(dose.patient_id, '💊 Promemoria Farmaco', `${dose.medication_name} (${dose.dosage})`, `È il momento di prendere ${dose.medication_name} (${dose.dosage}).`);
+      await patchDose(supabase, dose.id, { reminder_sent: true });
       remindersSent++;
     }
 
-    // ── Process missed doses ──────────────────────────────────────────────────
     for (const dose of allMissed) {
-      // Flip status to MISSED so the app reflects it on next open
-      await supabase
-        .from('doses')
-        .update({ status: 'MISSED', reminder_sent: true })
-        .eq('id', dose.id);
-
-      // Notify the patient
-      await notifyUser(
-        dose.patient_id,
-        '⚠️ Dose Non Presa',
-        `Hai saltato ${dose.medication_name} delle ${dose.time}`,
-        `Non hai preso ${dose.medication_name} (${dose.dosage}) alle ${dose.time}. Apri l'app per aggiornare lo stato.`,
-      );
-
-      // Notify every caregiver connected to this patient
-      const { data: conns } = await supabase
-        .from('connections')
-        .select('caregiver_id, patient_name')
-        .eq('patient_id', dose.patient_id);
-
+      await patchDose(supabase, dose.id, { status: 'MISSED', reminder_sent: true });
+      await notifyUser(dose.patient_id, '⚠️ Dose Non Presa', `Hai saltato ${dose.medication_name} delle ${dose.time}`, `Non hai preso ${dose.medication_name} (${dose.dosage}) alle ${dose.time}. Apri l'app per aggiornare lo stato.`);
+      const { data: conns } = await (supabase as any).from('connections').select('caregiver_id, patient_name').eq('patient_id', dose.patient_id);
       for (const conn of conns ?? []) {
-        const patientName = conn.patient_name ?? 'Il tuo assistito';
-        await notifyUser(
-          conn.caregiver_id,
-          `⚠️ Dose Saltata — ${patientName}`,
-          `${patientName} non ha preso ${dose.medication_name} delle ${dose.time}`,
-          `${patientName} non ha preso ${dose.medication_name} (${dose.dosage}) alle ${dose.time}. Controlla nel Caregiver Hub.`,
-        );
+        const pName = conn.patient_name ?? 'Il tuo assistito';
+        await notifyUser(conn.caregiver_id, `⚠️ Dose Saltata — ${pName}`, `${pName} non ha preso ${dose.medication_name} delle ${dose.time}`, `${pName} non ha preso ${dose.medication_name} (${dose.dosage}) alle ${dose.time}. Controlla nel Caregiver Hub.`);
       }
-
       remindersSent++;
     }
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        remindersSent,
-        upcoming: upcoming?.length ?? 0,
-        missed: allMissed.length,
-        checkedAt: new Date().toISOString(),
-        italyTime: nowStr,
-        italyDate: date,
-      }),
-      { headers: { ...CORS, 'Content-Type': 'application/json' } },
-    );
+    return new Response(JSON.stringify({ success: true, remindersSent, upcoming: upcoming.length, missed: allMissed.length, checkedAt: new Date().toISOString(), italyTime: nowStr, italyDate: date, window: `${windowStart} → ${windowEnd}` }), { headers: { ...CORS, 'Content-Type': 'application/json' } });
   } catch (err) {
     console.error('[send-dose-reminders]', err);
     return new Response(JSON.stringify({ error: String(err) }), { status: 500, headers: CORS });

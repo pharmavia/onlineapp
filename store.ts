@@ -1278,6 +1278,56 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           throw new Error(error.message || "Errore aggiornamento farmaco");
         }
 
+        // Push notification to the other party when the schedule or dosage changes
+        const isScheduleChange = (updates.times !== undefined || updates.dosage !== undefined || updates.name !== undefined)
+          && !updates.isArchived
+          && updates.remainingDoses === undefined
+          && updates.totalDoses === undefined;
+
+        if (isScheduleChange) {
+          const med = get().medications.find(m => m.id === id);
+          if (med) {
+            const actingUser = get().currentUser;
+            const isActingAsCaregiver = actingUser?.id !== med.patientId;
+            const what = [updates.name !== undefined && 'nome', updates.dosage !== undefined && 'dosaggio', updates.times !== undefined && 'orari'].filter(Boolean).join(', ');
+
+            if (isActingAsCaregiver) {
+              // Caregiver edited → notify patient
+              supabase.functions.invoke('send-push', {
+                body: {
+                  userId: med.patientId,
+                  title: `💊 Terapia Aggiornata`,
+                  body: `${actingUser?.name || 'Il tuo caregiver'} ha modificato ${med.name} (${what})`,
+                  url: '/',
+                  notification: {
+                    title: `💊 Terapia Aggiornata`,
+                    message: `${actingUser?.name || 'Il tuo caregiver'} ha modificato ${med.name}: ${what}. Apri l'app per vedere le variazioni.`,
+                    type: 'system',
+                  },
+                },
+              }).catch(() => {});
+            } else {
+              // Patient edited → notify caregivers
+              const caregiverConns = get().connections.filter(c => c.patientId === med.patientId && c.permissions.view);
+              for (const conn of caregiverConns) {
+                supabase.functions.invoke('send-push', {
+                  body: {
+                    userId: conn.caregiverId,
+                    title: `💊 Terapia Modificata`,
+                    body: `${actingUser?.name || 'Il paziente'} ha aggiornato ${med.name} (${what})`,
+                    url: '/',
+                    notification: {
+                      title: `💊 Terapia Modificata`,
+                      message: `${actingUser?.name || 'Il paziente'} ha modificato ${med.name}: ${what}. Verifica nel Caregiver Hub.`,
+                      type: 'system',
+                    },
+                  },
+                }).catch(() => {});
+              }
+            }
+          }
+        }
+
         // Sync today's and tomorrow's SCHEDULED doses so both the patient and the
         // caregiver see the change immediately (the Realtime subscription will
         // push the updated dose rows to all connected clients).
@@ -1541,6 +1591,22 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                  });
                }
              }
+           }
+           // If a caregiver (not the patient) confirmed the dose, notify the patient
+           if (status === DoseStatus.TAKEN && user?.id !== currentDose.patientId) {
+             supabase.functions.invoke('send-push', {
+               body: {
+                 userId: currentDose.patientId,
+                 title: '\u2705 Dose Confermata',
+                 body: `${user?.name || 'Il tuo caregiver'} ha segnato ${currentDose.medicationName} come presa`,
+                 url: '/',
+                 notification: {
+                   title: '\u2705 Dose Confermata',
+                   message: `${user?.name || 'Il tuo caregiver'} ha confermato la dose di ${currentDose.medicationName} delle ${currentDose.time}.`,
+                   type: 'system',
+                 },
+               },
+             }).catch(() => {});
            }
            await get().fetchInitialData(true);
         } else {
@@ -2117,16 +2183,20 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const user = get().currentUser;
         if (!user) return;
 
-        // Always request OS-level notification permission first
-        // This enables in-app browser Notification() calls even without VAPID push
+        // Request OS-level notification permission
         if (!('Notification' in window)) return;
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') return;
 
-        // For full background push (closed app), also register a push subscription
+        // Register a Web Push subscription so the device receives pushes even
+        // when the app is closed.  The VAPID public key is NOT secret — it is safe
+        // to hard-code here so the subscription works regardless of whether the
+        // Vercel VITE_VAPID_PUBLIC_KEY env-var has been set.
         if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-        const vapidKey = (import.meta as any).env?.VITE_VAPID_PUBLIC_KEY;
-        if (!vapidKey) return;
+
+        const VAPID_PUBLIC_HARDCODED = 'BA-cPbg8EwNSabMl8Ge5rF13EuG9UE9gTfURDSwNRnbOjiga4mgRogiZuYJBMPZLCkpC27tNfj5bU0j9BxFfQDA';
+        const vapidKey = (import.meta as any).env?.VITE_VAPID_PUBLIC_KEY || VAPID_PUBLIC_HARDCODED;
+
         try {
           const reg = await navigator.serviceWorker.ready;
           let sub = await reg.pushManager.getSubscription();
@@ -2139,12 +2209,13 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           }
           const { endpoint } = sub;
           const keys = (sub.toJSON() as any).keys || {};
-          await supabase.from('push_subscriptions').upsert(
+          const { error } = await supabase.from('push_subscriptions').upsert(
             { user_id: user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth },
             { onConflict: 'endpoint' }
           );
+          if (error) console.warn('[PWA] Push subscription save failed:', error.message);
         } catch (e) {
-          console.debug('[PWA] Push subscription failed:', e);
+          console.warn('[PWA] Push subscription failed:', e);
         }
       },
       forgotPassword: async (email) => {
