@@ -710,11 +710,17 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
 
         if (missedDoseIds.length > 0) {
-          // Mark MISSED and set reminder_sent so the server-side cron doesn't
-          // double-notify if the app is opened around the same time the cron fires.
+          // Mark MISSED — critical update kept separate from reminder_sent so it
+          // never fails due to the column not existing (requires 07_DOSE_REMINDERS.sql).
           await supabase.from('doses')
-            .update({ status: 'MISSED', reminder_sent: true })
+            .update({ status: 'MISSED' })
             .in('id', missedDoseIds);
+          // Best-effort: set reminder_sent=true so the cron won't double-notify.
+          // Silently ignored if the column doesn't exist yet.
+          supabase.from('doses')
+            .update({ reminder_sent: true })
+            .in('id', missedDoseIds)
+            .then(() => {}).catch(() => {});
 
           // Send background push to caregivers for each patient that just had doses missed.
           // Only fires when the PATIENT's own device detects the transition
@@ -1346,22 +1352,17 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             .eq('status', 'SCHEDULED');
         }
 
-        // 2. If the schedule (times) changed, delete stale SCHEDULED slots so
-        //    generateDailyDoses (called inside fetchInitialData) recreates them
-        //    at the correct times — this keeps the caregiver and patient in sync.
+        // 2. If the schedule (times) changed, delete ALL SCHEDULED slots for
+        //    today/tomorrow for this medication. generateDailyDoses (called inside
+        //    fetchInitialData) will recreate the correct set for the new schedule.
+        //    This is simpler and more reliable than diffing only 'stale' slots,
+        //    which could leave orphaned doses in edge cases.
         if (updates.times !== undefined) {
-          const { data: staleDoses } = await supabase
-            .from('doses')
-            .select('id, time')
+          await supabase.from('doses')
+            .delete()
             .eq('medication_id', id)
             .in('date', [today, tomorrow])
             .eq('status', 'SCHEDULED');
-          const staleIds = (staleDoses ?? [])
-            .filter(d => !updates.times!.includes(d.time))
-            .map(d => d.id);
-          if (staleIds.length > 0) {
-            await supabase.from('doses').delete().in('id', staleIds);
-          }
         }
 
         await get().fetchInitialData();
@@ -1557,8 +1558,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (status === DoseStatus.TAKEN) {
           updates.taken_by = user?.id;
           updates.taken_at = Date.now();
-          // Prevent the cron from sending a reminder for a dose the user already took
-          updates.reminder_sent = true;
+          // Note: reminder_sent is set in a separate best-effort call below so
+          // that a missing column (07_DOSE_REMINDERS.sql not run) never causes
+          // the entire dose-confirmation to fail.
         }
 
         // Optimistic update so the UI responds instantly
@@ -1591,6 +1593,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                  });
                }
              }
+           }
+           // Mark reminder_sent so the cron won't send a reminder for a dose
+           // the user already confirmed (best-effort — silent if column missing).
+           if (status === DoseStatus.TAKEN) {
+             supabase.from('doses').update({ reminder_sent: true }).eq('id', doseId).catch(() => {});
            }
            // If a caregiver (not the patient) confirmed the dose, notify the patient
            if (status === DoseStatus.TAKEN && user?.id !== currentDose.patientId) {
@@ -1626,9 +1633,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           status: DoseStatus.SCHEDULED,
           taken_by: null,
           taken_at: null,
-          // Reset so the cron can re-send a reminder if the dose is still due
-          reminder_sent: false,
         }).eq('id', doseId);
+        // Reset reminder_sent so the cron can re-notify if the dose is still due.
+        // Best-effort — silently ignored if the column doesn’t exist.
+        supabase.from('doses').update({ reminder_sent: false }).eq('id', doseId).catch(() => {});
         if (!error) {
            // Restore units when a TAKEN dose is un-confirmed
            if (currentDose?.status === DoseStatus.TAKEN) {

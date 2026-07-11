@@ -384,121 +384,21 @@ const App: React.FC = () => {
     }
   }, [onboarded]);
 
-  // Global monitoring for missed doses (Caregiver Alert tracking only, no banner)
+  // ── Notification permission ─────────────────────────────────────────────────
+  // Dose reminders are now handled entirely server-side by the send-dose-reminders
+  // Edge Function (via pg_cron). The frontend timers that used to call send-push
+  // have been removed: they caused duplicate in-app notifications because both
+  // the cron AND the timer inserted a user_notifications row for the same dose.
+  // Request notification permission
   useEffect(() => {
-    if (onboarded && currentUser?.role === UserRole.CAREGIVER) {
-      const timer = setInterval(() => {
-        const now = new Date();
-        const todayStr = format(now, 'yyyy-MM-dd');
-        
-        const connectedPatientIds = connections
-          .filter(c => c.caregiverId === currentUser.id && c.permissions.view)
-          .map(c => c.patientId);
-        
-        const allRelevantDoses = doses.filter(d => 
-          (connectedPatientIds.includes(d.patientId) || d.patientId === currentUser.id) && 
-          d.date === todayStr && 
-          d.status === DoseStatus.SCHEDULED
-        );
-
-        for (const dose of allRelevantDoses) {
-          // Fix: Replace date-fns parse with native Date for better compatibility
-          const doseTime = new Date(`${todayStr}T${dose.time}:00`);
-          const diff = differenceInMinutes(now, doseTime);
-          
-          if (!notifiedDosesRef.current.has(dose.id)) {
-            // Patient's own dose notification (exactly at time or slightly after)
-            if (dose.patientId === currentUser.id && diff >= 0 && diff < 10) {
-              // Use Edge Function: creates a DB notification (persisted) + sends
-              // a web push so the reminder arrives even when the app is backgrounded.
-              supabase.functions.invoke('send-push', {
-                body: {
-                  userId: currentUser.id,
-                  title: 'Promemoria Farmaco',
-                  body: `È il momento di prendere ${dose.medicationName} (${dose.dosage})`,
-                  url: '/',
-                  notification: {
-                    title: 'Promemoria Farmaco',
-                    message: `È il momento di prendere ${dose.medicationName} (${dose.dosage})`,
-                    type: 'system',
-                  },
-                },
-              }).catch(() => {});
-              notifiedDosesRef.current.add(dose.id);
-            } 
-            // Caregiver alert for missed dose (5+ mins late)
-            else if (dose.patientId !== currentUser.id && diff >= 5) {
-              const conn = connections.find(c => c.patientId === dose.patientId);
-              const patientName = conn ? conn.patientName : 'Paziente';
-              // Send push to the caregiver (currentUser) via Edge Function
-              supabase.functions.invoke('send-push', {
-                body: {
-                  userId: currentUser.id,
-                  title: '⚠️ Dose Saltata',
-                  body: `${patientName} ha saltato la dose di ${dose.medicationName} delle ${dose.time}`,
-                  url: '/',
-                  notification: {
-                    title: '⚠️ Dose Saltata',
-                    message: `${patientName} non ha preso ${dose.medicationName} (${dose.dosage}) alle ${dose.time}. Controlla nel Caregiver Hub.`,
-                    type: 'system',
-                  },
-                },
-              }).catch(() => {});
-              notifiedDosesRef.current.add(dose.id);
-            }
-          }
-        }
-      }, 30000);
-      return () => clearInterval(timer);
-    }
-  }, [onboarded, currentUser, doses, connections]);
-
-  // Dose reminder push notifications for patients (non-caregiver)
-  useEffect(() => {
-    const isPatientRole = currentUser?.role === UserRole.BASE_PATIENT || currentUser?.role === UserRole.HUB_PATIENT;
-    if (!onboarded || !isPatientRole || !currentUser?.id) return;
-
-    const timer = setInterval(() => {
-      const now = new Date();
-      const todayStr = format(now, 'yyyy-MM-dd');
-
-      const myScheduledDoses = doses.filter(d =>
-        d.patientId === currentUser.id &&
-        d.date === todayStr &&
-        d.status === DoseStatus.SCHEDULED
-      );
-
-      for (const dose of myScheduledDoses) {
-        if (notifiedDosesRef.current.has(dose.id)) continue;
-        const doseTime = new Date(`${todayStr}T${dose.time}:00`);
-        const minsUntilDose = differenceInMinutes(doseTime, now); // positive = future
-        // Notify from 5 mins before up to 2 mins after scheduled time
-        if (minsUntilDose >= -2 && minsUntilDose <= 5) {
-          const body = minsUntilDose > 0
-            ? `Tra ${minsUntilDose} min: ${dose.medicationName} (${dose.dosage})`
-            : `Adesso: ${dose.medicationName} (${dose.dosage})`;
-          // Use Edge Function: creates a DB notification (shown in the notification
-          // centre) + sends a web push so the reminder works when app is backgrounded.
-          supabase.functions.invoke('send-push', {
-            body: {
-              userId: currentUser.id,
-              title: 'Promemoria Farmaco',
-              body,
-              url: '/',
-              notification: {
-                title: 'Promemoria Farmaco',
-                message: body,
-                type: 'system',
-              },
-            },
-          }).catch(() => {});
-          notifiedDosesRef.current.add(dose.id);
-        }
+    if (onboarded && 'Notification' in window) {
+      if (Notification.permission === 'default') {
+        Notification.requestPermission();
       }
-    }, 30000);
+    }
+  }, [onboarded]);
 
-    return () => clearInterval(timer);
-  }, [onboarded, currentUser?.id, currentUser?.role, doses]);
+  // Watch for new notifications arriving via Realtime and show an in-app toast
   const { notifications } = usePharmaviaStore();
   const initialNotifsSeededRef = useRef(false);
   useEffect(() => {
