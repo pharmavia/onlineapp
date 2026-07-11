@@ -383,21 +383,31 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
       )}
 
       {showInput && (
-        <div className="fixed inset-0 z-[200] bg-slate-950/90 backdrop-blur-xl flex items-center justify-center p-6 animate-in fade-in duration-300">
-          <div className={`w-full max-w-sm rounded-[2.5rem] p-10 border ${cardBg} ${borderColor} space-y-10 shadow-2xl animate-in zoom-in duration-300 relative overflow-hidden`}>
-            <div className="absolute top-0 right-0 w-40 h-40 bg-emerald-500/5 rounded-full -mr-20 -mt-20 blur-3xl" />
-            
-            <div className="flex justify-between items-start relative z-10">
-              <div>
-                <h3 className={`text-2xl font-black tracking-tight ${textColor}`}>Nuovo Dato</h3>
-                <p className="text-[10px] font-black uppercase text-emerald-500 tracking-widest mt-1.5">{currentTypeData.label}</p>
-              </div>
-              <button onClick={() => setShowInput(false)} className="p-3 bg-emerald-500/10 text-emerald-500 rounded-2xl active:scale-90 transition-all hover:bg-emerald-500 hover:text-white">
-                <X size={24} strokeWidth={2.5} />
-              </button>
-            </div>
+        // Bottom-sheet modal — anchored at bottom so the iOS keyboard pushes it
+        // upward naturally without the content floating to the top of the screen.
+        <div
+          className="fixed inset-0 z-[200] bg-black/60 animate-in fade-in duration-200"
+          onClick={() => setShowInput(false)}
+        >
+          <div
+            className={`absolute bottom-0 inset-x-0 ${cardBg} rounded-t-[2rem] border-t ${borderColor} animate-in slide-in-from-bottom duration-300`}
+            style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 8px)' }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="w-full max-w-sm mx-auto px-8 pt-8 pb-4 space-y-6">
+              {/* Drag indicator */}
+              <div className="w-10 h-1 rounded-full bg-slate-300/50 mx-auto -mt-2 mb-4" />
 
-            <div className="space-y-8 relative z-10">
+              <div className="flex justify-between items-start">
+                <div>
+                  <h3 className={`text-2xl font-black tracking-tight ${textColor}`}>Nuovo Dato</h3>
+                  <p className="text-[10px] font-black uppercase text-emerald-500 tracking-widest mt-1.5">{currentTypeData.label}</p>
+                </div>
+                <button onClick={() => setShowInput(false)} className="p-3 bg-emerald-500/10 text-emerald-500 rounded-2xl active:scale-90 transition-all">
+                  <X size={22} strokeWidth={2.5} />
+                </button>
+              </div>
+
               <div className="relative">
                 {activeVitalType === VitalType.PRESSURE ? (
                   <div className="flex items-center justify-center gap-3">
@@ -405,39 +415,40 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
                       type="number" inputMode="numeric" autoFocus
                       value={systolicValue}
                       onChange={e => setSystolicValue(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleAdd()}
                       placeholder="120"
-                      className={`w-28 p-6 rounded-2xl border-2 ${borderColor} bg-slate-500/5 text-center text-4xl font-black ${textColor} outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all placeholder:opacity-10`}
+                      className={`w-28 p-5 rounded-2xl border-2 ${borderColor} bg-slate-500/5 text-center text-4xl font-black ${textColor} outline-none focus:border-emerald-500 transition-all placeholder:opacity-20`}
                     />
-                    <span className={`text-5xl font-black opacity-20 ${textColor}`}>/</span>
+                    <span className={`text-4xl font-black opacity-20 ${textColor}`}>/</span>
                     <input
                       type="number" inputMode="numeric"
                       value={diastolicValue}
                       onChange={e => setDiastolicValue(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleAdd()}
                       placeholder="80"
-                      className={`w-28 p-6 rounded-2xl border-2 ${borderColor} bg-slate-500/5 text-center text-4xl font-black ${textColor} outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all placeholder:opacity-10`}
+                      className={`w-28 p-5 rounded-2xl border-2 ${borderColor} bg-slate-500/5 text-center text-4xl font-black ${textColor} outline-none focus:border-emerald-500 transition-all placeholder:opacity-20`}
                     />
                   </div>
                 ) : (
                   <input
-                    type="number" step="0.1" autoFocus
+                    type="number" inputMode="decimal" step="0.1" autoFocus
                     value={inputValue}
                     onChange={e => setInputValue(e.target.value)}
-                    placeholder="0.0"
-                    className={`w-full p-10 rounded-3xl border-2 ${borderColor} bg-slate-500/5 text-center text-6xl font-black ${textColor} outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all placeholder:opacity-10`}
+                    onKeyDown={e => e.key === 'Enter' && handleAdd()}
+                    placeholder="0"
+                    className={`w-full p-6 rounded-2xl border-2 ${borderColor} bg-slate-500/5 text-center text-5xl font-black ${textColor} outline-none focus:border-emerald-500 transition-all placeholder:opacity-20`}
                   />
                 )}
-                <span className="absolute left-1/2 -translate-x-1/2 -bottom-6 text-[11px] font-black uppercase text-emerald-500 tracking-[0.3em]">
+                <span className="absolute left-1/2 -translate-x-1/2 -bottom-5 text-[11px] font-black uppercase text-emerald-500 tracking-[0.3em]">
                   {activeVitalType === VitalType.PRESSURE ? 'MMHG' : (getLatestValue(activeVitalType)?.unit || '--')}
                 </span>
               </div>
-              
+
               <button
-                // onMouseDown + preventDefault fires BEFORE the iOS keyboard-dismiss
-                // blur event, so the save completes in a single tap instead of two.
                 onMouseDown={(e) => { e.preventDefault(); handleAdd(); }}
                 onClick={handleAdd}
                 disabled={activeVitalType === VitalType.PRESSURE ? (!systolicValue || !diastolicValue) : !inputValue}
-                className="w-full py-6 bg-emerald-500 text-white rounded-3xl font-black text-lg shadow-xl shadow-emerald-500/30 active:scale-95 disabled:opacity-30 transition-all hover:bg-emerald-600"
+                className="w-full py-5 bg-emerald-500 text-white rounded-2xl font-black text-base shadow-lg shadow-emerald-500/20 active:scale-95 disabled:opacity-30 transition-all mt-2"
               >
                 Salva Analisi
               </button>

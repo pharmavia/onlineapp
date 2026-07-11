@@ -1597,14 +1597,38 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: newRemaining } : m)
                }));
-               // Trigger low-stock notification client-side if below threshold
+               // Low-stock / out-of-stock notification — persisted to DB and sent
+               // as a push so it appears in the notification center and on other
+               // devices (caregivers). Only fires when the threshold is first crossed.
                const threshold = med.lowStockThreshold ?? 5;
-               if (newRemaining < threshold && med.remainingDoses >= threshold) {
-                 get().addNotification({
-                   title: 'Scorta Bassa',
-                   message: `Il farmaco ${med.name} sta per finire (${newRemaining} ${newRemaining === 1 ? 'dose rimasta' : 'dosi rimaste'}).`,
-                   type: 'system'
-                 });
+               const crossedThreshold = newRemaining <= threshold && med.remainingDoses > threshold;
+               const outOfStock     = newRemaining === 0 && med.remainingDoses > 0;
+               if (crossedThreshold || outOfStock) {
+                 const title   = outOfStock ? '❌ Scorta Esaurita' : '📦 Scorta Bassa';
+                 const body    = outOfStock
+                   ? `${med.name} è esaurito — riordina subito`
+                   : `${med.name}: ${newRemaining} ${newRemaining === 1 ? 'dose rimasta' : 'dosi rimaste'}`;
+                 const message = outOfStock
+                   ? `La scorta di ${med.name} è terminata. Riordina subito per non interrompere la terapia.`
+                   : `${med.name} sta per finire (${newRemaining} ${newRemaining === 1 ? 'dose rimasta' : 'dosi rimaste'}). Riordina presto.`;
+                 // Notify patient (persists to user_notifications + OS push)
+                 supabase.functions.invoke('send-push', {
+                   body: { userId: currentDose.patientId, title, body, notification: { title, message, type: 'system' } }
+                 }).catch(() => {});
+                 // Notify every connected caregiver
+                 const patName = get().registeredUsers.find(u => u.id === currentDose.patientId)?.name || 'Il paziente';
+                 get().connections
+                   .filter(c => c.patientId === currentDose.patientId && c.permissions.view)
+                   .forEach(conn => {
+                     supabase.functions.invoke('send-push', {
+                       body: {
+                         userId: conn.caregiverId,
+                         title,
+                         body: `${patName}: ${body}`,
+                         notification: { title, message: `${patName} — ${message}`, type: 'system' },
+                       }
+                     }).catch(() => {});
+                   });
                }
              }
            }
