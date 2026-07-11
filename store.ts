@@ -2206,24 +2206,13 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           return { saved: false, reason: 'no_push_api' };
         }
 
-        const VAPID_PUBLIC_HARDCODED = 'BA-cPbg8EwNSabMl8Ge5rF13EuG9UE9gTfURDSwNRnbOjiga4mgRogiZuYJBMPZLCkpC27tNfj5bU0j9BxFfQDA';
+        const VAPID_PUBLIC_HARDCODED = 'BFtWat3Ew2DL5eT4xO7pI7MLJIKN3EDzuYFvHgZA9S76RmEHYdHEf3UogHj_pv7uF6XjTZrd2ic9ER6hkdT6Uhk';
         const vapidKey = (import.meta as any).env?.VITE_VAPID_PUBLIC_KEY || VAPID_PUBLIC_HARDCODED;
 
-        // Helper: ArrayBuffer → Base64URL (for getKey() fallback path)
-        const bufToB64Url = (buf: ArrayBuffer) =>
-          btoa(String.fromCharCode(...new Uint8Array(buf)))
-            .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
         try {
-          // navigator.serviceWorker.ready can hang indefinitely if the SW failed
-          // to register (404 for sw.js, syntax error, etc.).  Cap at 10 s.
-          const swReady = Promise.race([
-            navigator.serviceWorker.ready,
-            new Promise<never>((_, rej) =>
-              setTimeout(() => rej(new Error('SW_TIMEOUT: service worker did not become ready within 10 s')), 10_000)
-            ),
-          ]);
-          const reg = await swReady;
+          // Wait for the service worker to be active. No artificial timeout —
+          // the browser will resolve this once the SW activates (usually < 2 s).
+          const reg = await navigator.serviceWorker.ready;
 
           let sub = await reg.pushManager.getSubscription();
           if (!sub) {
@@ -2235,43 +2224,42 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           }
 
           const { endpoint } = sub;
+          const keys = (sub.toJSON() as any).keys || {};
+          // p256dh / auth may be undefined if the browser doesn't expose them via
+          // toJSON(). Fall back to getKey() which returns an ArrayBuffer.
+          const p256dh: string | undefined =
+            keys.p256dh ??
+            (sub.getKey?.('p256dh')
+              ? btoa(String.fromCharCode(...new Uint8Array(sub.getKey('p256dh')!)))
+                  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+              : undefined);
+          const auth: string | undefined =
+            keys.auth ??
+            (sub.getKey?.('auth')
+              ? btoa(String.fromCharCode(...new Uint8Array(sub.getKey('auth')!)))
+                  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+              : undefined);
 
-          // Extract p256dh / auth — toJSON().keys is the standard path.
-          // Fall back to PushSubscription.getKey() (returns ArrayBuffer) for
-          // environments where toJSON() omits the keys object.
-          const jsonKeys = (sub.toJSON() as any).keys as Record<string, string> | undefined;
-          const p256dh: string =
-            jsonKeys?.p256dh ??
-            (sub.getKey?.('p256dh') ? bufToB64Url(sub.getKey('p256dh')!) : '');
-          const auth: string =
-            jsonKeys?.auth ??
-            (sub.getKey?.('auth') ? bufToB64Url(sub.getKey('auth')!) : '');
-
-          if (!p256dh || !auth) {
-            const msg = 'Push subscription has no encryption keys — browser may not support VAPID push';
-            console.error('[PWA]', msg);
-            get().setToast(msg, 'error');
-            return { saved: false, reason: 'missing_keys' };
-          }
+          console.log('[PWA] Saving push subscription…', endpoint.slice(0, 60));
 
           const { error } = await supabase.from('push_subscriptions').upsert(
             { user_id: user.id, endpoint, p256dh, auth },
             { onConflict: 'endpoint' }
           );
+
           if (error) {
-            const msg = `Push subscription DB error (${error.code}): ${error.message}`;
+            const msg = `Push sub save error [${error.code}]: ${error.message}`;
             console.error('[PWA]', msg);
             get().setToast(msg, 'error');
             return { saved: false, reason: msg };
           }
 
-          console.log('[PWA] Push subscription saved ✓', endpoint.slice(0, 50));
+          console.log('[PWA] Push subscription saved ✓');
           return { saved: true };
         } catch (e: any) {
           const msg = e?.message ?? String(e);
-          console.error('[PWA] subscribeToPush error:', msg);
-          // Only surface unexpected errors as a toast (not SW_TIMEOUT in background)
-          if (!msg.includes('SW_TIMEOUT')) get().setToast(`Errore notifiche: ${msg}`, 'error');
+          console.error('[PWA] subscribeToPush threw:', msg);
+          get().setToast(`Errore notifiche push: ${msg}`, 'error');
           return { saved: false, reason: msg };
         }
       },

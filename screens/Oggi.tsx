@@ -25,7 +25,7 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
     currentUser, activePatientId, setActivePatient, 
     getDosesForDate, updateDoseStatus, 
     registeredUsers, settings, medications, requests, vitals, doses, connections,
-    setActiveVitalType, dismissedDoseAlerts, notifications, setToast
+    setActiveVitalType, dismissedDoseAlerts, notifications, setToast, subscribeToPush
   } = usePharmaviaStore();
 
   const [isListView, setIsListView] = useState(true);
@@ -39,6 +39,10 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
   const [localTakenIds, setLocalTakenIds] = useState<Set<string>>(new Set());
   const [expandedDoseId, setExpandedDoseId] = useState<string | null>(null);
   const [showNotifs, setShowNotifs] = useState(false);
+  // Track whether the user has granted push permission so the banner hides immediately
+  const [pushGranted, setPushGranted] = useState(
+    typeof Notification !== 'undefined' && Notification.permission === 'granted'
+  );
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -234,9 +238,43 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
         </div>
       </header>
 
+      {/* ── Push notification opt-in banner ─────────────────────────────────────
+          Shown only when permission hasn't been granted yet. Uses a button click
+          (user gesture) so Chrome allows requestPermission() to show the dialog.
+          Hidden for caregivers (they have the PharmacyDashboard toggle instead). */}
+      {!isCaregiver && !pushGranted && typeof Notification !== 'undefined' && Notification.permission !== 'denied' && (
+        <button
+          type="button"
+          onClick={async () => {
+            const result = await subscribeToPush();
+            if (result.saved || Notification.permission === 'granted') {
+              setPushGranted(true);
+              setToast('Notifiche push attivate ✅', 'success');
+            }
+          }}
+          className={`w-full p-4 rounded-2xl flex items-center space-x-3 border transition-all active:scale-95 ${
+            settings.isDarkMode
+              ? 'bg-emerald-950/40 border-emerald-500/20 text-emerald-400'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+          }`}
+        >
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${settings.isDarkMode ? 'bg-emerald-500/20' : 'bg-emerald-100'}`}>
+            <Bell size={18} className="text-emerald-500" />
+          </div>
+          <div className="flex-1 text-left">
+            <p className="font-black text-xs uppercase tracking-wider">Abilita Notifiche Push</p>
+            <p className={`text-[10px] font-medium mt-0.5 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+              Ricevi promemoria farmaci anche a schermo spento
+            </p>
+          </div>
+          <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-1 rounded-lg ${settings.isDarkMode ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-600'}`}>
+            Attiva
+          </span>
+        </button>
+      )}
+
       {!hasViewPermission ? (
         <div className={`p-10 rounded-md border ${borderColor} ${cardBg} text-center space-y-6`}>
-          <div className="w-20 h-20 bg-red-500/10 text-red-500 rounded-md flex items-center justify-center mx-auto">
             <ShieldAlert size={40} />
           </div>
           <div className="space-y-2">
