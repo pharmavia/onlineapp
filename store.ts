@@ -1277,6 +1277,43 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           console.error("Update medication error:", error);
           throw new Error(error.message || "Errore aggiornamento farmaco");
         }
+
+        // Sync today's and tomorrow's SCHEDULED doses so both the patient and the
+        // caregiver see the change immediately (the Realtime subscription will
+        // push the updated dose rows to all connected clients).
+        const today = format(new Date(), 'yyyy-MM-dd');
+        const tomorrow = format(addDays(new Date(), 1), 'yyyy-MM-dd');
+
+        // 1. Patch the denormalised name / dosage snapshot on pending doses
+        const dosePatch: Record<string, string> = {};
+        if (updates.name !== undefined) dosePatch.medication_name = updates.name;
+        if (updates.dosage !== undefined) dosePatch.dosage = updates.dosage;
+        if (Object.keys(dosePatch).length > 0) {
+          await supabase.from('doses')
+            .update(dosePatch)
+            .eq('medication_id', id)
+            .in('date', [today, tomorrow])
+            .eq('status', 'SCHEDULED');
+        }
+
+        // 2. If the schedule (times) changed, delete stale SCHEDULED slots so
+        //    generateDailyDoses (called inside fetchInitialData) recreates them
+        //    at the correct times — this keeps the caregiver and patient in sync.
+        if (updates.times !== undefined) {
+          const { data: staleDoses } = await supabase
+            .from('doses')
+            .select('id, time')
+            .eq('medication_id', id)
+            .in('date', [today, tomorrow])
+            .eq('status', 'SCHEDULED');
+          const staleIds = (staleDoses ?? [])
+            .filter(d => !updates.times!.includes(d.time))
+            .map(d => d.id);
+          if (staleIds.length > 0) {
+            await supabase.from('doses').delete().in('id', staleIds);
+          }
+        }
+
         await get().fetchInitialData();
       },
       deleteMedication: async (id) => {

@@ -52,8 +52,8 @@ SELECT cron.schedule(
   '*/5 * * * *',
   $$
   SELECT net.http_post(
-    url     := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/send-dose-reminders',
-    headers := '{"Content-Type":"application/json","Authorization":"Bearer YOUR_ANON_KEY"}'::jsonb,
+    url     := 'https://pqgjokbzopqcodakfhtw.supabase.co/functions/v1/send-dose-reminders',
+    headers := '{"Content-Type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBxZ2pva2J6b3BxY29kYWtmaHR3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI1NjgyMzEsImV4cCI6MjA5ODE0NDIzMX0.U2lBJyCiR-TIN-FXJZWPdWsXGzHDUDECxVZr_o3nBZM","x-cron-secret":"PV-pqgjok-2026-r9mX4nKz7pQ"}'::jsonb,
     body    := '{}'::jsonb
   ) AS request_id;
   $$
@@ -76,6 +76,9 @@ WHERE jobname = 'send-dose-reminders';
 --   supabase secrets set VAPID_PUBLIC_KEY=<your_key>
 --   supabase secrets set VAPID_PRIVATE_KEY=<your_key>
 --   supabase secrets set VAPID_SUBJECT=mailto:admin@pharmavia.it
+--
+-- CRON_SECRET (already baked into the pg_cron headers above):
+--   supabase secrets set CRON_SECRET=PV-pqgjok-2026-r9mX4nKz7pQ
 --
 -- Test manually:
 --   curl -X POST https://YOUR_PROJECT_REF.supabase.co/functions/v1/send-dose-reminders \

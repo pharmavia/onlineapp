@@ -71,8 +71,9 @@ const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
             const patient = registeredUsers.find(u => u.id === conn.patientId);
             const patientDoses = doses.filter(d => d.patientId === conn.patientId && d.date === todayStr);
             const taken = patientDoses.filter(d => d.status === DoseStatus.TAKEN).length;
-            const patientMeds = medications.filter(m => m.patientId === conn.patientId && !m.isArchived);
-            const total = patientMeds.reduce((acc, med) => acc + med.times.length, 0);
+            // Use the actual generated dose count for today (same denominator as Oggi screen)
+            // so the percentage matches what the patient sees.
+            const total = patientDoses.length;
             const adherence = total > 0 ? Math.round((taken / total) * 100) : 100;
             const hasMissed = patientDoses.some(d => d.status === DoseStatus.MISSED);
 
@@ -93,10 +94,10 @@ const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
                           <Activity size={12} className={hasMissed ? "text-red-500" : "text-emerald-500/40"} />
                           <span className={`text-[10px] font-black uppercase tracking-widest ${hasMissed ? "text-red-500" : "text-emerald-500/40"}`}>{adherence}% Aderenza</span>
                        </div>
-                       {patient?.streak && patient.streak > 0 && (
+                       {(patient?.streak ?? 0) > 0 && (
                           <div className="flex items-center space-x-1 opacity-60">
                              <Flame size={12} className="text-amber-500" fill="currentColor" />
-                             <span className="text-[10px] font-black text-amber-500">{patient.streak}</span>
+                             <span className="text-[10px] font-black text-amber-500">{patient!.streak}</span>
                           </div>
                        )}
                     </div>

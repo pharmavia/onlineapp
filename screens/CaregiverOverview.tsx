@@ -37,7 +37,8 @@ const CaregiverOverview: React.FC<CaregiverOverviewProps> = ({ onPatientSelect }
           const patientMeds = medications.filter(m => m.patientId === conn.patientId && !m.isArchived);
           const patientDoses = doses.filter(d => d.patientId === conn.patientId && d.date === todayStr);
           const taken = patientDoses.filter(d => d.status === DoseStatus.TAKEN).length;
-          const total = medications.filter(m => m.patientId === conn.patientId && !m.isArchived).reduce((acc, med) => acc + med.times.length, 0);
+          // Use actual generated dose count for today (same denominator as Oggi screen)
+          const total = patientDoses.length;
           
           const adherence = total > 0 ? Math.round((taken / total) * 100) : 100;
           const latestVital = vitals.filter(v => v.patientId === conn.patientId).sort((a,b) => b.timestamp - a.timestamp)[0];
