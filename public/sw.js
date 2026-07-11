@@ -2,7 +2,7 @@
 // Bump this version whenever you deploy a breaking JS/CSS change.
 // Changing it forces all installed PWAs (iOS + Android) to discard old caches
 // and download fresh assets on next open.
-const CACHE = 'pharmavia-v3';
+const CACHE = 'pharmavia-v4';
 const OFFLINE_SHELL = '/';
 
 // ── Install: cache the app shell ─────────────────────────────────────────────
@@ -61,14 +61,21 @@ self.addEventListener('push', e => {
   try { data = { ...data, ...e.data.json() }; } catch { data.body = e.data.text(); }
 
   e.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/badge-72.png',
-      tag: 'pharmavia-' + Date.now(),
-      data: { url: data.url },
-      vibrate: [100, 50, 100, 50, 100],
-      requireInteraction: false,
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clients => {
+      // If the app window is already visible (foreground), suppress the OS
+      // notification — the in-app Realtime listener will surface it as a toast
+      // and bell-badge update instead, avoiding a duplicate alert.
+      if (clients.some(c => c.visibilityState === 'visible')) return;
+
+      return self.registration.showNotification(data.title, {
+        body: data.body,
+        icon: '/icons/icon-192.png',
+        badge: '/icons/badge-72.png',
+        tag: 'pharmavia-' + Date.now(),
+        data: { url: data.url },
+        vibrate: [100, 50, 100, 50, 100],
+        requireInteraction: false,
+      });
     })
   );
 });

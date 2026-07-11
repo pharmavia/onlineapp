@@ -406,25 +406,41 @@ const App: React.FC = () => {
           if (!notifiedDosesRef.current.has(dose.id)) {
             // Patient's own dose notification (exactly at time or slightly after)
             if (dose.patientId === currentUser.id && diff >= 0 && diff < 10) {
-              if ('Notification' in window && Notification.permission === 'granted') {
-                new Notification(`Promemoria Farmaco`, {
+              // Use Edge Function: creates a DB notification (persisted) + sends
+              // a web push so the reminder arrives even when the app is backgrounded.
+              supabase.functions.invoke('send-push', {
+                body: {
+                  userId: currentUser.id,
+                  title: 'Promemoria Farmaco',
                   body: `È il momento di prendere ${dose.medicationName} (${dose.dosage})`,
-                  icon: '/icons/icon-192.png'
-                });
-              }
+                  url: '/',
+                  notification: {
+                    title: 'Promemoria Farmaco',
+                    message: `È il momento di prendere ${dose.medicationName} (${dose.dosage})`,
+                    type: 'system',
+                  },
+                },
+              }).catch(() => {});
               notifiedDosesRef.current.add(dose.id);
             } 
             // Caregiver alert for missed dose (5+ mins late)
             else if (dose.patientId !== currentUser.id && diff >= 5) {
-              if ('Notification' in window && Notification.permission === 'granted') {
-                const conn = connections.find(c => c.patientId === dose.patientId);
-                const patientName = conn ? conn.patientName : 'Paziente';
-                
-                new Notification(`PharmaVia: Dose Saltata`, {
+              const conn = connections.find(c => c.patientId === dose.patientId);
+              const patientName = conn ? conn.patientName : 'Paziente';
+              // Send push to the caregiver (currentUser) via Edge Function
+              supabase.functions.invoke('send-push', {
+                body: {
+                  userId: currentUser.id,
+                  title: '⚠️ Dose Saltata',
                   body: `${patientName} ha saltato la dose di ${dose.medicationName} delle ${dose.time}`,
-                  icon: '/icons/icon-192.png'
-                });
-              }
+                  url: '/',
+                  notification: {
+                    title: '⚠️ Dose Saltata',
+                    message: `${patientName} non ha preso ${dose.medicationName} (${dose.dosage}) alle ${dose.time}. Controlla nel Caregiver Hub.`,
+                    type: 'system',
+                  },
+                },
+              }).catch(() => {});
               notifiedDosesRef.current.add(dose.id);
             }
           }
@@ -455,12 +471,24 @@ const App: React.FC = () => {
         const minsUntilDose = differenceInMinutes(doseTime, now); // positive = future
         // Notify from 5 mins before up to 2 mins after scheduled time
         if (minsUntilDose >= -2 && minsUntilDose <= 5) {
-          if ('Notification' in window && Notification.permission === 'granted') {
-            const body = minsUntilDose > 0
-              ? `Tra ${minsUntilDose} min: ${dose.medicationName} (${dose.dosage})`
-              : `Adesso: ${dose.medicationName} (${dose.dosage})`;
-            new Notification('Promemoria Farmaco', { body, icon: '/icons/icon-192.png' });
-          }
+          const body = minsUntilDose > 0
+            ? `Tra ${minsUntilDose} min: ${dose.medicationName} (${dose.dosage})`
+            : `Adesso: ${dose.medicationName} (${dose.dosage})`;
+          // Use Edge Function: creates a DB notification (shown in the notification
+          // centre) + sends a web push so the reminder works when app is backgrounded.
+          supabase.functions.invoke('send-push', {
+            body: {
+              userId: currentUser.id,
+              title: 'Promemoria Farmaco',
+              body,
+              url: '/',
+              notification: {
+                title: 'Promemoria Farmaco',
+                message: body,
+                type: 'system',
+              },
+            },
+          }).catch(() => {});
           notifiedDosesRef.current.add(dose.id);
         }
       }

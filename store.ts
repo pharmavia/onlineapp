@@ -202,6 +202,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       },
 
       setupRealtimeListeners: () => {
+        // Capture user ID now (before channel setup) so we can add a server-side
+        // filter to the user_notifications subscription, preventing Supabase from
+        // broadcasting other users' notification rows to this client.
+        const currentUserId = get().currentUser?.id ?? '';
+
         // Handle Auth state changes (e.g. session expiration, refresh token failure)
         const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange((event, session) => {
           if (event === 'SIGNED_OUT' || (event === 'TOKEN_REFRESHED' && !session)) {
@@ -337,8 +342,16 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacies' }, () => get().fetchInitialData())
           // Real-time: new notification inserted — add it to state immediately and show
           // an in-app toast so the user sees it without having to open the bell or
-          // reload the app. Also re-fetch to ensure full consistency.
-          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'user_notifications' }, (payload) => {
+          // reload the app. The server-side filter ensures only this user's rows arrive.
+          .on('postgres_changes', {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'user_notifications',
+            // Server-side filter: Supabase only broadcasts rows whose user_id matches
+            // the current user. This prevents pharmacy/caregiver notifications from
+            // leaking to patients and vice-versa.
+            filter: `user_id=eq.${currentUserId}`,
+          }, (payload) => {
             const newRow = payload.new as any;
             const currentUser = get().currentUser;
             if (currentUser && newRow?.user_id === currentUser.id) {
@@ -357,9 +370,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
               // Show in-app toast so the user sees the notification even while the
               // app is open and the notification centre is not visible.
               get().setToast(`${notif.title}: ${notif.message}`, 'info');
+              // Re-fetch to stay in sync with the DB (only when the event is for us)
+              get().fetchNotifications(0);
             }
-            // Background fetch keeps the list in sync with the DB
-            get().fetchNotifications(0);
           })
           .subscribe();
         return () => { 
@@ -720,6 +733,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             const patientConn = allConnections.find(c => c.patientId === patientId);
             const patientName = patientConn?.patientName ?? 'Il paziente';
 
+            // Notify every connected caregiver
             for (const conn of caregiverConns) {
               supabase.functions.invoke('send-push', {
                 body: {
@@ -734,6 +748,21 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                 }
               }).catch(() => {});
             }
+
+            // Also notify the patient themselves about their own missed dose
+            // (fires only from the patient's own device, guarded above by patientId === currentUserId)
+            supabase.functions.invoke('send-push', {
+              body: {
+                userId: patientId,
+                title: '⚠️ Dose Non Presa',
+                body: `Hai saltato: ${uniqueMeds}`,
+                notification: {
+                  title: '⚠️ Dose Non Presa',
+                  message: `Non hai preso: ${uniqueMeds}. Apri l'app per aggiornare lo stato della dose.`,
+                  type: 'system',
+                },
+              }
+            }).catch(() => {});
           }
         }
 
