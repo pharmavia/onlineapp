@@ -1,21 +1,3 @@
-medication_id: med.id,
-                    medication_name: med.name,
-                    dosage: med.dosage,
-                    time: t,
-                    date: dateObj.str,
-                    status: 'SCHEDULED',
-                    reminder_minutes_before: med.reminderMinutesBefore ?? 0,
-                    // Who gets the dose reminder: caregiver if they added it, otherwise patient
-                    notify_user_id: (() => {
-                      if (med.addedBy && med.addedBy !== pid) {
-                        const isCgAdded = get().connections.some(
-                          c => c.caregiverId === med.addedBy && c.patientId === pid
-                        );
-                        if (isCgAdded) return med.addedBy;
-                      }
-                      return pid;
-                    })(),
-                  })
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -304,7 +286,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                 caregiverName: row.caregiver_name,
                 patientName: row.patient_name,
                 relationship: row.relationship || 'Caregiver',
-                permissions: row.permissions
+                permissions: row.permissions,
+                missedDoseDelayMinutes: row.caregiver_missed_delay_minutes ?? 10,
               };
               // Caregiver sees new patient appear immediately + sentRequests cleared
               if (row.caregiver_id === currentUser.id) {
@@ -720,6 +703,16 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                     // Snapshot the reminder lead-time so future medication edits
                     // don’t silently change already-generated reminders.
                     reminder_minutes_before: med.reminderMinutesBefore ?? 0,
+                    // Who gets the dose reminder: caregiver if they added it, otherwise patient
+                    notify_user_id: (() => {
+                      if (med.addedBy && med.addedBy !== pid) {
+                        const isCgAdded = get().connections.some(
+                          c => c.caregiverId === med.addedBy && c.patientId === pid
+                        );
+                        if (isCgAdded) return med.addedBy;
+                      }
+                      return pid;
+                    })(),
                   });
                 } else if (exists.status === 'SCHEDULED') {
                   const doseDateTime = new Date(`${exists.date}T${exists.time}:00`);
@@ -1144,7 +1137,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             caregiverName: req.caregiverName,
             patientName: user.name,
             relationship: 'Caregiver',
-            permissions: req.permissions
+            permissions: req.permissions,
+            missedDoseDelayMinutes: 10,
           }]
         }));
 
