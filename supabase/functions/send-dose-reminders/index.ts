@@ -81,7 +81,7 @@ async function queryDoses(
 ): Promise<any[]> {
   let q = (supabase as any)
     .from('doses')
-    .select('id, patient_id, medication_name, dosage, time, date')
+    .select('id, patient_id, medication_name, dosage, time, date, reminder_minutes_before')
     .eq('status', 'SCHEDULED');
 
   if (filters.date) q = q.eq('date', filters.date);
@@ -159,23 +159,27 @@ serve(async (req) => {
       if (expiredIds.length) await (supabase as any).from('push_subscriptions').delete().in('id', expiredIds);
     }
 
-    // Window: [now − 2 min, now + 5 min] — 2-minute backward tolerance absorbs
-    // pg_cron scheduling variance so a dose at 18:15 is never missed when the
-    // cron fires at 18:16. reminder_sent=true is written immediately to prevent
-    // duplicate notifications on the next cron run.
     // ── Upcoming doses ─────────────────────────────────────────────────────────
     //
-    // Cron now runs every minute (see 08_NOTIFICATION_CLEANUP.sql).
+    // Cron runs every minute (see 08_NOTIFICATION_CLEANUP.sql).
     // Each dose stores reminder_minutes_before (e.g. 10 → notify 10 min early).
     // Effective notify time = dose.time − reminder_minutes_before.
     //
-    // Pre-filter: broad window [now-1, now+62] covers all possible offsets 0-60.
+    // Pre-filter: broad window [now-1, now+62] covers all offsets 0-60 min.
     // JS filter: exact ±1-minute check on the computed notify time handles
-    // the per-dose offset precisely while keeping the DB scan narrow.
-    const broadStart = minutesToTimeStr(minutesFromMidnight - 1);
-    const broadEnd   = minutesToTimeStr(minutesFromMidnight + 62);
+    // per-dose offsets precisely while keeping the DB scan narrow.
+    //
+    // IMPORTANT: broadEnd can cross midnight (e.g. at 23:05 → "00:07").
+    // SQL string comparison treats "23:04" > "00:07", so the query would
+    // return zero rows. We drop any bound that crosses midnight and rely on
+    // the JS ±1 filter for precision.
+    const broadStartMins = minutesFromMidnight - 1;
+    const broadEndMins   = minutesFromMidnight + 62;
+    const candidateFilters: Parameters<typeof queryDoses>[1] = { date };
+    if (broadStartMins >= 0)  candidateFilters.timeGte = minutesToTimeStr(broadStartMins);
+    if (broadEndMins < 1440)  candidateFilters.timeLte = minutesToTimeStr(broadEndMins);
 
-    const candidates      = await queryDoses(supabase, { date, timeGte: broadStart, timeLte: broadEnd });
+    const candidates      = await queryDoses(supabase, candidateFilters);
     const upcoming        = candidates.filter((d: any) => {
       const offset     = d.reminder_minutes_before ?? 0;
       const notifyMins = ((timeToMins(d.time) - offset) + 1440) % 1440;
