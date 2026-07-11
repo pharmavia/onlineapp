@@ -371,6 +371,8 @@ const App: React.FC = () => {
   const syncRef = useRef(false);
   const notifiedDosesRef = useRef<Set<string>>(new Set());
   const notifiedInternalNotifsRef = useRef<Set<string>>(new Set());
+  // Must be declared here (before any early returns) to satisfy Rules of Hooks
+  const tabSwipeRef = useRef<{ startX: number; startY: number }>({ startX: 0, startY: 0 });
 
   // Request notification permission
   useEffect(() => {
@@ -698,8 +700,7 @@ const App: React.FC = () => {
   if (currentUser?.role === UserRole.SUPER_ADMIN && !isPublicRoute) return <QueryClientProvider client={queryClient}><Suspense fallback={<ScreenSkeleton />}><AdminDashboard /></Suspense></QueryClientProvider>;
   if (currentUser?.role === UserRole.PHARMACY_ADMIN && !isPublicRoute) return <QueryClientProvider client={queryClient}><Suspense fallback={<ScreenSkeleton />}><PharmacyDashboard /></Suspense></QueryClientProvider>;
 
-  // ── Horizontal swipe to switch tabs ──────────────────────────────────────────
-  const tabSwipeRef = useRef<{ startX: number; startY: number }>({ startX: 0, startY: 0 });
+  // ── Horizontal swipe to switch tabs (handlers only — ref declared above early returns) ──
   const patientTabOrder = ['oggi', 'terapia', 'salute', 'bacheca', 'profilo'];
   const caregiverTabOrder = ['oggi', 'bacheca', 'profilo'];
 
