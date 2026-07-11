@@ -275,6 +275,7 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
 
       {!hasViewPermission ? (
         <div className={`p-10 rounded-md border ${borderColor} ${cardBg} text-center space-y-6`}>
+          <div className="w-20 h-20 bg-red-500/10 text-red-500 rounded-md flex items-center justify-center mx-auto">
             <ShieldAlert size={40} />
           </div>
           <div className="space-y-2">

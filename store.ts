@@ -2198,20 +2198,21 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const user = get().currentUser;
         if (!user) return { saved: false, reason: 'not_logged_in' };
 
-        if (!('Notification' in window)) return { saved: false, reason: 'no_notification_api' };
+        // Request OS-level notification permission.
+        if (!('Notification' in window)) return { saved: false, reason: 'no_api' };
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') return { saved: false, reason: `permission_${permission}` };
 
         if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-          return { saved: false, reason: 'no_push_api' };
+          return { saved: false, reason: 'no_sw' };
         }
 
-        const VAPID_PUBLIC_HARDCODED = 'BFtWat3Ew2DL5eT4xO7pI7MLJIKN3EDzuYFvHgZA9S76RmEHYdHEf3UogHj_pv7uF6XjTZrd2ic9ER6hkdT6Uhk';
+        // VAPID public key — identical to the one configured in Supabase secrets.
+        // Set VITE_VAPID_PUBLIC_KEY in Vercel env vars to override the hardcoded value.
+        const VAPID_PUBLIC_HARDCODED = 'BL5NHkw3RDh3QaOJMBVNc0b8uFwuMO7vAJQ0lumQQ0fe7RbOARrat3LoQahT1I1wOtPlnPsgq5v05Ox5jrre-KA';
         const vapidKey = (import.meta as any).env?.VITE_VAPID_PUBLIC_KEY || VAPID_PUBLIC_HARDCODED;
 
         try {
-          // Wait for the service worker to be active. No artificial timeout —
-          // the browser will resolve this once the SW activates (usually < 2 s).
           const reg = await navigator.serviceWorker.ready;
 
           let sub = await reg.pushManager.getSubscription();
@@ -2225,42 +2226,24 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
           const { endpoint } = sub;
           const keys = (sub.toJSON() as any).keys || {};
-          // p256dh / auth may be undefined if the browser doesn't expose them via
-          // toJSON(). Fall back to getKey() which returns an ArrayBuffer.
-          const p256dh: string | undefined =
-            keys.p256dh ??
-            (sub.getKey?.('p256dh')
-              ? btoa(String.fromCharCode(...new Uint8Array(sub.getKey('p256dh')!)))
-                  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-              : undefined);
-          const auth: string | undefined =
-            keys.auth ??
-            (sub.getKey?.('auth')
-              ? btoa(String.fromCharCode(...new Uint8Array(sub.getKey('auth')!)))
-                  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-              : undefined);
-
-          console.log('[PWA] Saving push subscription…', endpoint.slice(0, 60));
 
           const { error } = await supabase.from('push_subscriptions').upsert(
-            { user_id: user.id, endpoint, p256dh, auth },
+            { user_id: user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth },
             { onConflict: 'endpoint' }
           );
 
           if (error) {
-            const msg = `Push sub save error [${error.code}]: ${error.message}`;
-            console.error('[PWA]', msg);
-            get().setToast(msg, 'error');
-            return { saved: false, reason: msg };
+            console.error('[PWA] push_subscriptions upsert failed:', error.code, error.message);
+            get().setToast(`Notifiche: errore salvataggio (${error.code})`, 'error');
+            return { saved: false, reason: error.message };
           }
 
-          console.log('[PWA] Push subscription saved ✓');
+          console.log('[PWA] Push subscription saved ✓', endpoint.slice(0, 60));
           return { saved: true };
         } catch (e: any) {
-          const msg = e?.message ?? String(e);
-          console.error('[PWA] subscribeToPush threw:', msg);
-          get().setToast(`Errore notifiche push: ${msg}`, 'error');
-          return { saved: false, reason: msg };
+          console.error('[PWA] subscribeToPush error:', e?.message ?? e);
+          get().setToast(`Notifiche: ${e?.message ?? String(e)}`, 'error');
+          return { saved: false, reason: e?.message ?? String(e) };
         }
       },
       forgotPassword: async (email) => {
