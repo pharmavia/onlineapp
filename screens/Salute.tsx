@@ -432,6 +432,9 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
               </div>
               
               <button
+                // onMouseDown + preventDefault fires BEFORE the iOS keyboard-dismiss
+                // blur event, so the save completes in a single tap instead of two.
+                onMouseDown={(e) => { e.preventDefault(); handleAdd(); }}
                 onClick={handleAdd}
                 disabled={activeVitalType === VitalType.PRESSURE ? (!systolicValue || !diastolicValue) : !inputValue}
                 className="w-full py-6 bg-emerald-500 text-white rounded-3xl font-black text-lg shadow-xl shadow-emerald-500/30 active:scale-95 disabled:opacity-30 transition-all hover:bg-emerald-600"

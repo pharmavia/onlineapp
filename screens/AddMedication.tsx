@@ -332,77 +332,77 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
               </p>
             </div>
 
-            {/* Stock — direct number input */}
-            <div className="space-y-2">
-              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Scorta Disponibile (Unità nel Pacchetto)</label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min="0"
-                step="1"
-                value={stockQty}
-                placeholder="0"
-                onChange={e => {
-                  const raw = e.target.value;
-                  if (raw === '') {
-                    setStockQty('');
-                    setFormData(p => ({ ...p, totalDoses: 0, remainingDoses: 0 }));
-                    return;
-                  }
-                  const n = parseInt(raw, 10);
-                  if (!isNaN(n) && n >= 0) {
-                    setStockQty(n);
-                    setFormData(p => ({ ...p, totalDoses: n, remainingDoses: n }));
-                  }
-                }}
-                className={`w-full text-center p-4 rounded-xl border-2 text-3xl font-black outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
-              />
-              <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                {(() => {
-                  const dQty = typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 0;
-                  const total = typeof stockQty === 'number' ? stockQty : 0;
-                  const perDay = Math.max(1, formData.times.length) * dQty;
-                  const days = perDay > 0 && total > 0 ? Math.floor(total / perDay) : null;
-                  return days !== null
-                    ? `Scorta per circa ${days} ${days === 1 ? 'giorno' : 'giorni'} di terapia`
-                    : 'Quante unità hai adesso in casa';
-                })()}
-              </p>
-            </div>
-
-            {/* Low-stock threshold — direct number input (auto-suggested, overridable) */}
-            <div className="space-y-2">
-              <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Notifica Scorta Bassa Sotto</label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min="1"
-                step="1"
-                value={thresholdQty}
-                placeholder="1"
-                onChange={e => {
-                  const raw = e.target.value;
-                  if (raw === '') { setThresholdQty(''); setThresholdManuallySet(true); return; }
-                  const n = parseInt(raw, 10);
-                  if (!isNaN(n) && n >= 1) {
-                    setThresholdQty(n);
-                    setThresholdManuallySet(true);
-                    setFormData(p => ({ ...p, lowStockThreshold: n }));
-                  }
-                }}
-                className={`w-full text-center p-4 rounded-xl border-2 text-3xl font-black outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-amber-500/20 bg-amber-500/5 text-amber-400' : 'border-amber-200 bg-amber-50 text-amber-700'}`}
-              />
-              <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                {(() => {
-                  const dQty = typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 0;
-                  const thr = typeof thresholdQty === 'number' ? thresholdQty : 0;
-                  const perDay = Math.max(1, formData.times.length) * dQty;
-                  const days = perDay > 0 && thr > 0 ? Math.ceil(thr / perDay) : null;
-                  return days !== null
-                    ? `Avviso con circa ${days} ${days === 1 ? 'giorno' : 'giorni'} di scorta rimasti${thresholdManuallySet ? '' : ' (auto)'}`
-                    : 'Notifica quando la scorta scende sotto questa soglia';
-                })()}
-              </p>
+            {/* Stock + Low-stock threshold — side by side so the whole step fits without scrolling */}
+            <div className="grid grid-cols-2 gap-3">
+              {/* Stock */}
+              <div className="space-y-1.5">
+                <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Scorta (Unità)</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  step="1"
+                  value={stockQty}
+                  placeholder="0"
+                  onChange={e => {
+                    const raw = e.target.value;
+                    if (raw === '') {
+                      setStockQty('');
+                      setFormData(p => ({ ...p, totalDoses: 0, remainingDoses: 0 }));
+                      return;
+                    }
+                    const n = parseInt(raw, 10);
+                    if (!isNaN(n) && n >= 0) {
+                      setStockQty(n);
+                      setFormData(p => ({ ...p, totalDoses: n, remainingDoses: n }));
+                    }
+                  }}
+                  className={`w-full text-center p-3 rounded-xl border-2 text-2xl font-black outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
+                />
+                <p className={`text-[9px] font-medium px-1 leading-tight ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {(() => {
+                    const dQty = typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 0;
+                    const total = typeof stockQty === 'number' ? stockQty : 0;
+                    const perDay = Math.max(1, formData.times.length) * dQty;
+                    const days = perDay > 0 && total > 0 ? Math.floor(total / perDay) : null;
+                    return days !== null ? `~${days} giorni` : 'Unità in casa';
+                  })()}
+                </p>
+              </div>
+              {/* Low-stock threshold */}
+              <div className="space-y-1.5">
+                <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Avviso Scorta</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  step="1"
+                  value={thresholdQty}
+                  placeholder="1"
+                  onChange={e => {
+                    const raw = e.target.value;
+                    if (raw === '') { setThresholdQty(''); setThresholdManuallySet(true); return; }
+                    const n = parseInt(raw, 10);
+                    if (!isNaN(n) && n >= 1) {
+                      setThresholdQty(n);
+                      setThresholdManuallySet(true);
+                      setFormData(p => ({ ...p, lowStockThreshold: n }));
+                    }
+                  }}
+                  className={`w-full text-center p-3 rounded-xl border-2 text-2xl font-black outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-amber-500/20 bg-amber-500/5 text-amber-400' : 'border-amber-200 bg-amber-50 text-amber-700'}`}
+                />
+                <p className={`text-[9px] font-medium px-1 leading-tight ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {(() => {
+                    const dQty = typeof dosageQty === 'number' && dosageQty > 0 ? dosageQty : 0;
+                    const thr = typeof thresholdQty === 'number' ? thresholdQty : 0;
+                    const perDay = Math.max(1, formData.times.length) * dQty;
+                    const days = perDay > 0 && thr > 0 ? Math.ceil(thr / perDay) : null;
+                    return days !== null
+                      ? `Avviso ~${days} gg${thresholdManuallySet ? '' : ' (auto)'}`
+                      : 'Sotto quante unità';
+                  })()}
+                </p>
+              </div>
             </div>
 
           </div>
