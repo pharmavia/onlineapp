@@ -710,7 +710,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
 
         if (missedDoseIds.length > 0) {
-          await supabase.from('doses').update({ status: 'MISSED' }).in('id', missedDoseIds);
+          // Mark MISSED and set reminder_sent so the server-side cron doesn't
+          // double-notify if the app is opened around the same time the cron fires.
+          await supabase.from('doses')
+            .update({ status: 'MISSED', reminder_sent: true })
+            .in('id', missedDoseIds);
 
           // Send background push to caregivers for each patient that just had doses missed.
           // Only fires when the PATIENT's own device detects the transition
@@ -1466,6 +1470,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (status === DoseStatus.TAKEN) {
           updates.taken_by = user?.id;
           updates.taken_at = Date.now();
+          // Prevent the cron from sending a reminder for a dose the user already took
+          updates.reminder_sent = true;
         }
 
         // Optimistic update so the UI responds instantly
@@ -1516,7 +1522,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const { error } = await supabase.from('doses').update({ 
           status: DoseStatus.SCHEDULED,
           taken_by: null,
-          taken_at: null
+          taken_at: null,
+          // Reset so the cron can re-send a reminder if the dose is still due
+          reminder_sent: false,
         }).eq('id', doseId);
         if (!error) {
            // Restore units when a TAKEN dose is un-confirmed
