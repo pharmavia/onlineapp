@@ -256,10 +256,9 @@ serve(async (req) => {
       const offset       = dose.reminder_minutes_before ?? 0;
       const notifyTarget = dose.notify_user_id ?? dose.patient_id;
       const body = offset > 0
-        ? `Tra ${offset} min: ${dose.medication_name} (${dose.dosage})`
-        : `Adesso: ${dose.medication_name} (${dose.dosage})`;
-      await notifyUser(notifyTarget, '💊 Promemoria Farmaco', body,
-        `È il momento di prendere ${dose.medication_name} (${dose.dosage}).`);
+        ? `Tra ${offset === 60 ? '1 ora' : `${offset} min`}: ${dose.medication_name} (${dose.dosage})`
+        : `È il momento di prendere ${dose.medication_name} (${dose.dosage})`;
+      await notifyUser(notifyTarget, '💊 Promemoria Farmaco', body, body);
       await patchDose(supabase, dose.id, { reminder_sent: true });
       remindersSent++;
     }

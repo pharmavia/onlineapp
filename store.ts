@@ -200,7 +200,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
       getDosesForDate: (dateStr, pid) => {
         const allDoses = get().doses || [];
-        return allDoses.filter(d => d.date === dateStr && d.patientId === pid);
+        return allDoses
+          .filter(d => d.date === dateStr && d.patientId === pid)
+          .sort((a, b) => a.time.localeCompare(b.time));
       },
 
       setupRealtimeListeners: () => {

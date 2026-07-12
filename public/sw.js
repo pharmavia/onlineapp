@@ -72,11 +72,17 @@ self.addEventListener('push', e => {
       // and bell-badge update instead, avoiding a duplicate alert.
       if (clients.some(c => c.visibilityState === 'visible')) return;
 
+      // Use a content-based tag so that if two pushes with identical text arrive
+      // in quick succession (e.g. direct push + DB-webhook push), the OS shows
+      // only one notification instead of stacking duplicates.
+      const notifTag = data.tag ||
+        ('pharmavia-' + (data.body || data.title).replace(/\s/g, '-').slice(0, 48));
       return self.registration.showNotification(data.title, {
         body: data.body,
         icon: '/icons/icon-192.png',
         badge: '/icons/badge-72.png',
-        tag: 'pharmavia-' + Date.now(),
+        tag: notifTag,
+        renotify: false,
         data: { url: data.url },
         vibrate: [100, 50, 100, 50, 100],
         requireInteraction: false,
