@@ -336,12 +336,20 @@ CREATE OR REPLACE FUNCTION public.update_stock_on_dose_status()
 RETURNS TRIGGER AS $$
 DECLARE
   dose_units NUMERIC;
+  raw_units  TEXT;
 BEGIN
-  -- Parse numeric value from dosage string e.g. "1.5 compressa" → 1.5
-  dose_units := NULLIF(regexp_replace(NEW.dosage, '[^0-9,\.]', '', 'g'), '')::NUMERIC;
+  -- Extract the leading numeric value from the dosage string.
+  -- Handles both dot and comma decimal separators:
+  --   "2.5 compressa" → "2.5" → 2.5
+  --   "1,5 compressa" → "1,5" → replace "," → "1.5" → 1.5
+  --   "2 compressa"   → "2"   → 2
+  raw_units := (regexp_match(NEW.dosage, '^([0-9]+(?:[.,][0-9]+)?)'))[1];
+  IF raw_units IS NULL THEN
+    dose_units := 1;
+  ELSE
+    dose_units := replace(raw_units, ',', '.')::NUMERIC;
+  END IF;
   IF dose_units IS NULL OR dose_units <= 0 THEN dose_units := 1; END IF;
-  -- Handle Italian comma decimal e.g. "1,5" → 1.5
-  dose_units := replace(dose_units::text, ',', '.')::NUMERIC;
 
   -- Dose taken: decrement stock
   IF NEW.status = 'TAKEN' AND (OLD.status IS NULL OR OLD.status != 'TAKEN') THEN
