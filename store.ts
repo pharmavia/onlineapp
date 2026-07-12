@@ -676,6 +676,16 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         const currentDoses = get().doses;
 
         for (const pid of targetPatientIds) {
+          // Determine what operations this user is allowed to perform for this patient.
+          // Patients can always manage their own doses; caregivers need explicit permissions
+          // to avoid silent RLS 42501 failures when inserting/updating patient doses.
+          const isOwnPatient = pid === user.id;
+          const connPerms = isOwnPatient
+            ? null
+            : get().connections.find(c => c.caregiverId === user.id && c.patientId === pid)?.permissions;
+          const canInsertDoses = isOwnPatient || connPerms?.canAdd === true;
+          const canMarkMissed  = isOwnPatient || connPerms?.confirm === true;
+
           const myMeds = get().medications.filter(m => m.patientId === pid && !m.isArchived);
           for (const dateObj of datesToCheck) {
             for (const med of myMeds) {
@@ -689,25 +699,27 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                   d.date === dateObj.str && 
                   d.time === t
                 );
-                
+
                 if (!exists) {
-                  dosesToInsert.push({
-                    id: crypto.randomUUID(),
-                    patient_id: pid,
-                    medication_id: med.id,
-                    medication_name: med.name,
-                    dosage: med.dosage,
-                    time: t,
-                    date: dateObj.str,
-                    status: 'SCHEDULED',
-                    // Snapshot the reminder lead-time so future medication edits
-                    // don’t silently change already-generated reminders.
-                    reminder_minutes_before: med.reminderMinutesBefore ?? 0,
-                    // Patient always receives the dose reminder; caregiver receives
-                    // the missed-dose alert separately (via caregiver_missed_delay logic).
-                    notify_user_id: pid,
-                  });
-                } else if (exists.status === 'SCHEDULED') {
+                  if (canInsertDoses) {
+                    dosesToInsert.push({
+                      id: crypto.randomUUID(),
+                      patient_id: pid,
+                      medication_id: med.id,
+                      medication_name: med.name,
+                      dosage: med.dosage,
+                      time: t,
+                      date: dateObj.str,
+                      status: 'SCHEDULED',
+                      // Snapshot the reminder lead-time so future medication edits
+                      // don't silently change already-generated reminders.
+                      reminder_minutes_before: med.reminderMinutesBefore ?? 0,
+                      // Patient always receives the dose reminder; caregiver receives
+                      // the missed-dose alert separately (via caregiver_missed_delay logic).
+                      notify_user_id: pid,
+                    });
+                  }
+                } else if (exists.status === 'SCHEDULED' && canMarkMissed) {
                   const doseDateTime = new Date(`${exists.date}T${exists.time}:00`);
                   const twoHoursAgo = new Date(now.getTime() - 120 * 60 * 1000);
                   if (isBefore(doseDateTime, twoHoursAgo)) {
@@ -1675,6 +1687,14 @@ export const usePharmaviaStore = create<PharmaviaState>()(
            await new Promise(r => setTimeout(r, 300));
            await get().fetchInitialData(true);
         } else {
+           // DB update failed — revert the optimistic update and inform the user
+           if (currentDose) set(state => ({ doses: state.doses.map(d => d.id === doseId ? currentDose : d) }));
+           get().setToast(`Errore nell'aggiornamento della dose (${error?.code ?? 'sconosciuto'})`, 'error');
+           console.error('Dose update failed:', error);
+        }
+      },
+
+      undoDoseStatus: async (doseId) => {
         const currentDose = get().doses.find(d => d.id === doseId);
         // Optimistic update
         set(state => ({
@@ -1709,12 +1729,14 @@ export const usePharmaviaStore = create<PharmaviaState>()(
            await new Promise(r => setTimeout(r, 300));
            await get().fetchInitialData(true);
         } else {
-           // Revert
+           // Revert the optimistic update
            if (currentDose) set(state => ({ doses: state.doses.map(d => d.id === doseId ? currentDose : d) }));
-           console.error("Dose undo failed:", error);
+           get().setToast(`Errore nell'annullamento della dose (${error?.code ?? 'sconosciuto'})`, 'error');
+           console.error('Dose undo failed:', error);
            throw error;
         }
       },
+
       assignLicense: async (pharmacyId, email, name, phone, taxCode, loyaltyCardNumber) => {
         set({ isInitialDataLoading: true });
         try {
@@ -2296,7 +2318,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
           const { error } = await supabase.from('push_subscriptions').upsert(
             { user_id: user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth },
-            { onConflict: 'endpoint' }
+            { onConflict: 'user_id,endpoint' }
           );
 
           if (error) {

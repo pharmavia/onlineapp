@@ -212,7 +212,7 @@ CREATE TABLE IF NOT EXISTS public.push_subscriptions (
   p256dh     TEXT,
   auth       TEXT,
   created_at TIMESTAMP DEFAULT now(),
-  UNIQUE(endpoint)
+  UNIQUE(user_id, endpoint)
 );
 
 -- 14. SUBSCRIPTION_EVENTS (Stripe webhook audit log)
@@ -662,3 +662,33 @@ CREATE POLICY sub_events_super_admin ON public.subscription_events FOR ALL USING
 -- PUSH_SUBSCRIPTIONS
 CREATE POLICY push_sub_self ON public.push_subscriptions
   FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+
+-- ================================================================
+-- MIGRATIONS (safe to re-run)
+-- ================================================================
+
+-- push_subscriptions: migrate from UNIQUE(endpoint) to UNIQUE(user_id, endpoint)
+-- so that multiple users can register the same push endpoint (shared devices).
+-- This eliminates the RLS 42501 error when a caregiver uses the same device as a patient.
+DO $$
+BEGIN
+  -- Drop the old single-column unique constraint on endpoint if it exists
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.push_subscriptions'::regclass
+      AND contype = 'u'
+      AND conname = 'push_subscriptions_endpoint_key'
+  ) THEN
+    ALTER TABLE public.push_subscriptions DROP CONSTRAINT push_subscriptions_endpoint_key;
+  END IF;
+
+  -- Add the composite unique constraint if it doesn't already exist
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.push_subscriptions'::regclass
+      AND contype = 'u'
+      AND conname = 'push_subscriptions_user_endpoint_key'
+  ) THEN
+    ALTER TABLE public.push_subscriptions ADD CONSTRAINT push_subscriptions_user_endpoint_key UNIQUE (user_id, endpoint);
+  END IF;
+END $$;

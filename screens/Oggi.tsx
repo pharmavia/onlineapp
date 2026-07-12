@@ -23,7 +23,7 @@ interface OggiProps {
 const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigateToSalute }) => {
   const { 
     currentUser, activePatientId, setActivePatient, 
-    getDosesForDate, updateDoseStatus, 
+    getDosesForDate, updateDoseStatus, fetchInitialData,
     registeredUsers, settings, medications, requests, vitals, doses, connections,
     setActiveVitalType, dismissedDoseAlerts, notifications, setToast, subscribeToPush
   } = usePharmaviaStore();
@@ -63,6 +63,14 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // When a caregiver switches to a different patient, force-refresh data so
+  // the adherence and dose statuses reflect the latest DB state immediately.
+  useEffect(() => {
+    if (isCaregiver && activePatientId) {
+      fetchInitialData(true);
+    }
+  }, [activePatientId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const speak = (text: string) => {
     if (!settings.ttsEnabled) return;
