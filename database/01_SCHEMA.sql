@@ -326,8 +326,34 @@ BEGIN
 END; $$;
 
 -- ================================================================
--- ROW-LEVEL SECURITY
+-- REFILL STOCK TRIGGER
+-- When a refill_request status changes to PICKED_UP or DELIVERED,
+-- automatically add one full package (total_doses) to the medication's
+-- remaining_doses. SECURITY DEFINER bypasses RLS so it works when a
+-- pharmacy admin (who cannot directly update patient medications) is
+-- the one confirming the pickup/delivery.
 -- ================================================================
+CREATE OR REPLACE FUNCTION public.update_stock_on_refill_completion()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.status IN ('PICKED_UP', 'DELIVERED')
+     AND OLD.status NOT IN ('PICKED_UP', 'DELIVERED')
+     AND NEW.medication_id IS NOT NULL
+  THEN
+    UPDATE public.medications
+    SET remaining_doses = remaining_doses + total_doses
+    WHERE id = NEW.medication_id
+      AND total_doses > 0;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_update_stock_on_refill ON public.refill_requests;
+CREATE TRIGGER trg_update_stock_on_refill
+  AFTER UPDATE ON public.refill_requests
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_stock_on_refill_completion();
 ALTER TABLE public.profiles            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.medications         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.doses               ENABLE ROW LEVEL SECURITY;

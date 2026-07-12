@@ -1610,15 +1610,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
              if (med && med.totalDoses > 0 && med.remainingDoses > 0) {
                const doseUnits = parseFloat(currentDose.dosage) || 1;
                const newRemaining = Math.max(0, med.remainingDoses - doseUnits);
-               // Update DB — works for patients; caregivers need the updated RLS
-               // policy (medications_update allows confirm permission) to succeed.
-               // Always update local state regardless so the UI is correct instantly.
-               supabase.from('medications')
+               // MUST await — if fire-and-forget, fetchInitialData races and
+               // overwrites local state with the old DB value on re-open.
+               await supabase.from('medications')
                  .update({ remaining_doses: newRemaining })
-                 .eq('id', med.id)
-                 .then(() => {})
-                 .catch(() => {});
-               // Optimistic local update (no await — keeps the UI snappy)
+                 .eq('id', med.id);
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: newRemaining } : m)
                }));
@@ -1707,9 +1703,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
              if (med && med.totalDoses > 0) {
                const doseUnits = parseFloat(currentDose.dosage) || 1;
                // Add back the dose units — no cap at totalDoses because stock
-               // can legitimately exceed one package after a refill.
                const restored = med.remainingDoses + doseUnits;
-               supabase.from('medications').update({ remaining_doses: restored }).eq('id', med.id).then(() => {}).catch(() => {});
+               await supabase.from('medications').update({ remaining_doses: restored }).eq('id', med.id);
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: restored } : m)
                }));
