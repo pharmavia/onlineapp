@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Activity, CheckCircle2, ArrowLeft, Clock, Flame, 
-  Check, ChevronRight, Loader2, Info, AlertTriangle, X, Bell,
+  Check, ChevronRight, Loader2, Info, AlertTriangle, X, Bell, Pill,
   Plus, Heart, Droplets, Thermometer, UserCheck, ShieldAlert, ShoppingBag, RotateCcw
 } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
@@ -330,31 +330,57 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
               <Activity size={120} className="absolute -right-4 -bottom-4 opacity-10 rotate-12 group-hover:rotate-0 transition-transform duration-500" strokeWidth={3} />
             </div>
 
-            {isCaregiver && (
-              <button 
-                onClick={openVitalsPage}
-                className={`p-4 rounded-md border ${cardBg} ${borderColor} shadow-lg text-left transition-all active:scale-[0.98] group flex items-center justify-between`}
-              >
-                 <div className="flex items-center space-x-4">
-                    <div className="w-10 h-10 rounded-md bg-emerald-500/10 text-emerald-500 flex items-center justify-center shadow-inner shrink-0">
-                       {latestVital?.type === VitalType.PRESSURE ? <Heart size={20} /> : 
-                        latestVital?.type === VitalType.GLUCOSE ? <Droplets size={20} /> : 
-                        latestVital?.type === VitalType.TEMP ? <Thermometer size={20} /> : <Activity size={20} />}
+            {/* Terapia + Vitals tiles — shown for caregivers with view permission */}
+            {isCaregiver && caregiverPermissions?.view && (() => {
+              const patientMeds = medications.filter(m => m.patientId === targetPatientId && !m.isArchived);
+              const lowStockMeds = patientMeds.filter(m => m.totalDoses > 0 && m.remainingDoses <= m.lowStockThreshold);
+              return (
+                <div className="grid grid-cols-2 gap-3">
+                  {/* Terapia tile */}
+                  <button
+                    onClick={onNavigateToTerapia}
+                    className={`p-4 rounded-2xl border ${cardBg} ${borderColor} shadow-lg text-left transition-all active:scale-[0.97] group`}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                        <Pill size={18} />
+                      </div>
+                      <ChevronRight size={14} className="text-emerald-500/30 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all" />
                     </div>
-                    <div>
-                       <p className="text-[8px] font-black uppercase text-emerald-500 tracking-widest">{g.latest_analysis}</p>
-                       <p className="text-lg font-black tracking-tight leading-none mt-0.5">
-                         {latestVital?.value || '--'}
-                         <span className="text-[9px] uppercase opacity-30 ml-1.5 font-bold">{latestVital?.unit}</span>
-                       </p>
+                    <p className="text-[8px] font-black uppercase text-emerald-500 tracking-widest">Terapia</p>
+                    <p className={`text-xl font-black tracking-tight leading-none mt-0.5 ${textColor}`}>
+                      {patientMeds.length}
+                      <span className="text-[9px] uppercase opacity-30 ml-1 font-bold">farm.</span>
+                    </p>
+                    {lowStockMeds.length > 0 && (
+                      <p className="text-[8px] font-black text-amber-500 mt-1">
+                        ⚠️ {lowStockMeds.length} scorta bassa
+                      </p>
+                    )}
+                  </button>
+
+                  {/* Vitals tile */}
+                  <button
+                    onClick={openVitalsPage}
+                    className={`p-4 rounded-2xl border ${cardBg} ${borderColor} shadow-lg text-left transition-all active:scale-[0.97] group`}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                        {latestVital?.type === VitalType.PRESSURE ? <Heart size={18} /> :
+                         latestVital?.type === VitalType.GLUCOSE ? <Droplets size={18} /> :
+                         latestVital?.type === VitalType.TEMP ? <Thermometer size={18} /> : <Activity size={18} />}
+                      </div>
+                      <ChevronRight size={14} className="text-emerald-500/30 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all" />
                     </div>
-                 </div>
-                 <div className="flex items-center space-x-2 text-emerald-500/40 group-hover:text-emerald-500 transition-colors">
-                    <span className="text-[9px] font-black uppercase tracking-widest">{g.view_details}</span>
-                    <ChevronRight size={14} className="group-hover:translate-x-1 transition-all" />
-                 </div>
-              </button>
-            )}
+                    <p className="text-[8px] font-black uppercase text-emerald-500 tracking-widest">{g.latest_analysis}</p>
+                    <p className={`text-xl font-black tracking-tight leading-none mt-0.5 ${textColor}`}>
+                      {latestVital?.value || '--'}
+                      <span className="text-[9px] uppercase opacity-30 ml-1 font-bold">{latestVital?.unit}</span>
+                    </p>
+                  </button>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="space-y-4 pb-10">

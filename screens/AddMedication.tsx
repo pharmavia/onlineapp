@@ -201,12 +201,13 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
             <div className="space-y-2">
               <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Dosaggio per Assunzione</label>
               <div className="flex gap-3 items-stretch">
-                {/* Number input — accepts decimals, no free text */}
+                {/* Number input — type="text"+inputMode="decimal" so iOS shows the
+                    decimal keyboard AND accepts comma as the decimal separator
+                    (Italian locale). parseFloat handles both "," and "."  */}
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0.5"
-                  step="0.5"
+                  pattern="[0-9,\.]*"
                   value={dosageQtyStr}
                   placeholder="1"
                   onChange={e => {
