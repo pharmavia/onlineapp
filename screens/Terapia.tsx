@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useRef } from 'react';
 import { 
-  Plus, Package, Edit2, CheckCircle2, ShieldAlert, ShoppingBag, X, 
+  Plus, Package, Edit2, CheckCircle2, ShieldAlert, ShoppingBag, X, ArrowLeft,
   Trash2, AlertTriangle, Loader2, Check, Archive, RotateCcw, ChevronDown, ChevronUp,
   Truck, MapPin
 } from 'lucide-react';
@@ -66,7 +66,7 @@ interface TerapiaProps {
 
 const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   const { 
-    medications, currentUser, activePatientId, 
+    medications, currentUser, activePatientId, setActivePatient,
     connections, requestRefill, deleteMedication, updateMedication, updateRefillStatus,
     pharmacies, refillRequests, registeredUsers, settings, setToast
   } = usePharmaviaStore();
@@ -197,9 +197,19 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
       )}
 
       <header className="flex justify-between items-center px-1">
-        <div>
-          <h1 className={`text-2xl font-black tracking-tight ${textColor} leading-none`}>Piano Terapia</h1>
-          <p className="text-[9px] font-black uppercase text-emerald-500 tracking-[0.2em] mt-1 opacity-60">Gestione Salute</p>
+        <div className="flex items-center gap-3">
+          {isCaregiver && (
+            <button
+              onClick={() => (window as any).navigateTo?.('oggi')}
+              className={`p-2.5 rounded-xl active:scale-90 transition-all ${settings.isDarkMode ? 'bg-emerald-950 text-emerald-500' : 'bg-slate-100 text-slate-500'}`}
+            >
+              <ArrowLeft size={18} strokeWidth={2.5} />
+            </button>
+          )}
+          <div>
+            <h1 className={`text-2xl font-black tracking-tight ${textColor} leading-none`}>Piano Terapia</h1>
+            <p className="text-[9px] font-black uppercase text-emerald-500 tracking-[0.2em] mt-1 opacity-60">Gestione Salute</p>
+          </div>
         </div>
         {canEdit && hasViewPermission && (
           <button 
@@ -475,18 +485,27 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
                       </button>
                     )}
                     {canEdit && (
-                      <div className="flex space-x-1 justify-end">
-                        <button onClick={() => onAddClick(m.id)} className="w-10 h-10 flex items-center justify-center bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-90 hover:bg-emerald-500 hover:text-white transition-all">
-                          <Edit2 size={16} />
-                        </button>
-                        <button onClick={() => handleToggleArchive(m.id, false)} className="w-10 h-10 flex items-center justify-center bg-amber-500/10 text-amber-500 rounded-xl border border-amber-500/20 active:scale-90 hover:bg-amber-500 hover:text-white transition-all">
-                          <Archive size={16} />
-                        </button>
-                        {!activeRequest && (
-                          <button onClick={() => setConfirmDeleteId(m.id)} className="w-10 h-10 flex items-center justify-center bg-rose-500/5 text-rose-500/40 rounded-xl border border-rose-500/10 active:scale-90 hover:bg-rose-500 hover:text-white transition-all">
-                            <Trash2 size={16} />
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-100/10">
+                        <div className="flex items-center gap-1">
+                          <button onClick={() => onAddClick(m.id)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-emerald-500 hover:bg-emerald-500/10 active:scale-90 transition-all">
+                            <Edit2 size={14} />
+                            <span className="text-[9px] font-black uppercase tracking-wide">Modifica</span>
                           </button>
-                        )}
+                          <button onClick={() => initiateRefill(m.id)} disabled={!isLicensed || isRequestingThis || !!activeRequest} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-blue-500 hover:bg-blue-500/10 active:scale-90 transition-all disabled:opacity-20">
+                            <ShoppingBag size={14} />
+                            <span className="text-[9px] font-black uppercase tracking-wide">Refill</span>
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button onClick={() => handleToggleArchive(m.id, false)} className="p-2.5 rounded-xl text-amber-500 hover:bg-amber-500/10 active:scale-90 transition-all">
+                            <Archive size={15} />
+                          </button>
+                          {!activeRequest && (
+                            <button onClick={() => setConfirmDeleteId(m.id)} className="p-2.5 rounded-xl text-rose-400 hover:bg-rose-500/10 active:scale-90 transition-all">
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>

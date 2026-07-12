@@ -66,8 +66,9 @@ const Profile: React.FC = () => {
   const [managingCaregiverId, setManagingCaregiverId] = useState<string | null>(null);
   // Self-edit personal data
   const [editingPersonalData, setEditingPersonalData] = useState(false);
-  const [personalDataForm, setPersonalDataForm] = useState({ phone: '', deliveryAddress: '' });
+  const [personalDataForm, setPersonalDataForm] = useState({ name: '', phone: '', email: '', deliveryAddress: '' });
   const [isSavingPersonalData, setIsSavingPersonalData] = useState(false);
+  const [emailChangeMsg, setEmailChangeMsg] = useState<string | null>(null);
 
   const handleDeleteAccount = async () => {
     setIsDeleting(true);
@@ -489,20 +490,38 @@ const Profile: React.FC = () => {
         </section>
       )}
 
-      {isPatient && (
+      {currentUser?.role !== UserRole.SUPER_ADMIN && (
         <section className={`rounded-2xl border overflow-hidden ${rowBg} shadow-xl`}>
           <button
             onClick={() => {
-              setPersonalDataForm({ phone: currentUser?.phone || '', deliveryAddress: currentUser?.deliveryAddress || '' });
+              setPersonalDataForm({
+                name: currentUser?.name || '',
+                phone: currentUser?.phone || '',
+                email: currentUser?.email || '',
+                deliveryAddress: currentUser?.deliveryAddress || '',
+              });
+              setEmailChangeMsg(null);
               setEditingPersonalData(v => !v);
             }}
             className={`w-full px-6 py-4 flex items-center justify-between border-b ${settings.isDarkMode ? 'border-emerald-950 bg-emerald-950/10' : 'border-slate-100 bg-slate-50'}`}
           >
-            <h4 className={`text-[10px] font-black uppercase tracking-[0.2em] opacity-60 ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Dati Personali & Consegna</h4>
+            <h4 className={`text-[10px] font-black uppercase tracking-[0.2em] opacity-60 ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Dati Personali</h4>
             <ChevronRight size={14} className={`transition-transform ${editingPersonalData ? 'rotate-90' : ''} opacity-40`} />
           </button>
           {editingPersonalData && (
             <div className="p-5 space-y-4 animate-in slide-in-from-top duration-200">
+              {/* Name */}
+              <div className="space-y-1.5">
+                <label className={`text-[10px] font-black uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Nome e Cognome</label>
+                <input
+                  type="text"
+                  placeholder="Il tuo nome"
+                  value={personalDataForm.name}
+                  onChange={e => setPersonalDataForm(f => ({ ...f, name: e.target.value }))}
+                  className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                />
+              </div>
+              {/* Phone */}
               <div className="space-y-1.5">
                 <label className={`text-[10px] font-black uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Telefono</label>
                 <input
@@ -513,30 +532,60 @@ const Profile: React.FC = () => {
                   className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
                 />
               </div>
+              {/* Email change */}
               <div className="space-y-1.5">
-                <label className={`text-[10px] font-black uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Indirizzo di Consegna Predefinito</label>
+                <label className={`text-[10px] font-black uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Email</label>
                 <input
-                  type="text"
-                  placeholder="Via, Numero, Città, CAP"
-                  value={personalDataForm.deliveryAddress}
-                  onChange={e => setPersonalDataForm(f => ({ ...f, deliveryAddress: e.target.value }))}
+                  type="email"
+                  placeholder="nuova@email.com"
+                  value={personalDataForm.email}
+                  onChange={e => { setPersonalDataForm(f => ({ ...f, email: e.target.value })); setEmailChangeMsg(null); }}
                   className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
                 />
-                <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Utilizzato automaticamente nelle richieste di consegna a domicilio</p>
+                <p className={`text-[9px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                  Cambio email richiede conferma al nuovo indirizzo
+                </p>
+                {emailChangeMsg && <p className="text-[9px] font-black text-emerald-500 px-1">{emailChangeMsg}</p>}
               </div>
+              {/* Delivery address — only for hub patients */}
+              {currentUser?.role === UserRole.HUB_PATIENT && (
+                <div className="space-y-1.5">
+                  <label className={`text-[10px] font-black uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Indirizzo di Consegna</label>
+                  <input
+                    type="text"
+                    placeholder="Via, Numero, Città, CAP"
+                    value={personalDataForm.deliveryAddress}
+                    onChange={e => setPersonalDataForm(f => ({ ...f, deliveryAddress: e.target.value }))}
+                    className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                  />
+                  <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Usato automaticamente nelle richieste di consegna</p>
+                </div>
+              )}
               <button
                 onClick={async () => {
                   setIsSavingPersonalData(true);
-                  const res = await updateMyProfile(personalDataForm);
+                  // Save name/phone/address
+                  const res = await updateMyProfile({
+                    name: personalDataForm.name,
+                    phone: personalDataForm.phone,
+                    deliveryAddress: personalDataForm.deliveryAddress,
+                  });
+                  // Change email if it changed
+                  const emailChanged = personalDataForm.email && personalDataForm.email !== currentUser?.email;
+                  if (emailChanged && res.success) {
+                    const { error: emailErr } = await (await import('../supabaseClient')).getSupabase().auth.updateUser({ email: personalDataForm.email });
+                    if (emailErr) { setIsSavingPersonalData(false); setToast(emailErr.message, 'error'); return; }
+                    setEmailChangeMsg('Email di conferma inviata a ' + personalDataForm.email);
+                  }
                   setIsSavingPersonalData(false);
-                  if (res.success) { setEditingPersonalData(false); setToast('Dati aggiornati', 'success'); }
+                  if (res.success) { if (!emailChanged) setEditingPersonalData(false); setToast('Dati aggiornati ✅', 'success'); }
                   else setToast(res.error || 'Errore', 'error');
                 }}
                 disabled={isSavingPersonalData}
                 className="w-full py-3 bg-emerald-500 text-white rounded-xl font-black text-[11px] uppercase tracking-wider flex items-center justify-center space-x-2 disabled:opacity-50 active:scale-95 transition-all"
               >
                 {isSavingPersonalData ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
-                <span>Salva</span>
+                <span>Salva Modifiche</span>
               </button>
             </div>
           )}
