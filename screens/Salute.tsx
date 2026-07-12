@@ -82,7 +82,8 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
     await addVital({
       patientId: targetPatientId,
       type: activeVitalType,
-      value: parseFloat(isPressure ? systolicValue : inputValue),
+      // Normalize comma decimal separator (Italian locale) before parsing
+      value: parseFloat((isPressure ? systolicValue : inputValue).replace(',', '.')),
       unit: unitMap[activeVitalType]
     });
     setInputValue('');

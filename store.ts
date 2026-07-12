@@ -1685,9 +1685,13 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           taken_by: null,
           taken_at: null,
         }).eq('id', doseId);
-        // Reset reminder_sent so the cron can re-notify if the dose is still due.
-        // Best-effort — silently ignored if the column doesn’t exist.
-        supabase.from('doses').update({ reminder_sent: false }).eq('id', doseId).catch(() => {});
+        // Only reset reminder_sent / caregiver_notified if the dose is still
+        // in the future. If past-due, keep them true so the cron does NOT
+        // re-send missed-dose alerts after an undo.
+        const doseDT = currentDose ? new Date(currentDose.date + 'T' + currentDose.time + ':00') : null;
+        if (doseDT && doseDT > new Date()) {
+          supabase.from('doses').update({ reminder_sent: false, caregiver_notified: false }).eq('id', doseId).catch(() => {});
+        }
         if (!error) {
            // Restore units when a TAKEN dose is un-confirmed
            if (currentDose?.status === DoseStatus.TAKEN) {
