@@ -1604,31 +1604,21 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
         const { error } = await supabase.from('doses').update(updates).eq('id', doseId);
         if (!error) {
-           // Auto-decrement remaining_doses when a dose is taken.
-           // The DB trigger (trg_update_stock_on_dose) handles the authoritative
-           // server-side update via SECURITY DEFINER — it works regardless of RLS
-           // and regardless of who confirms the dose (patient or caregiver).
-           // The client-side update here is for optimistic UI only.
+           // Optimistic local state update for immediate UI feedback.
+           // The DB trigger (trg_update_stock_on_dose) is the ONLY authoritative
+           // stock updater — it runs SECURITY DEFINER inside the doses UPDATE
+           // transaction, bypassing RLS. The client-side DB update has been
+           // removed to prevent double-counting when trigger + client both fire.
            if (status === DoseStatus.TAKEN) {
              const med = get().medications.find(m => m.id === currentDose.medicationId);
              if (med && med.totalDoses > 0 && med.remainingDoses > 0) {
                const doseUnits = parseFloat(currentDose.dosage) || 1;
                const newRemaining = Math.max(0, med.remainingDoses - doseUnits);
-               // Optimistic local state update (immediate UI feedback)
+               // Optimistic local update only — trigger handles DB
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: newRemaining } : m)
                }));
-               // Also try direct DB update (works when RLS permits; no-op if blocked
-               // because the trigger already handles it server-side).
-               supabase.from('medications')
-                 .update({ remaining_doses: newRemaining })
-                 .eq('id', med.id)
-                 .then(({ error }) => {
-                   if (error) console.warn('[stock] client update blocked (trigger will handle):', error.code);
-                 });
-               // Low-stock / out-of-stock notification — persisted to DB and sent
-               // as a push so it appears in the notification center and on other
-               // devices (caregivers). Only fires when the threshold is first crossed.
+               // Low-stock / out-of-stock notification
                const threshold = med.lowStockThreshold ?? 5;
                const crossedThreshold = newRemaining <= threshold && med.remainingDoses > threshold;
                const outOfStock     = newRemaining === 0 && med.remainingDoses > 0;
@@ -1640,11 +1630,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                  const message = outOfStock
                    ? `La scorta di ${med.name} è terminata. Riordina subito per non interrompere la terapia.`
                    : `${med.name} sta per finire (${newRemaining} ${newRemaining === 1 ? 'dose rimasta' : 'dosi rimaste'}). Riordina presto.`;
-                 // Notify patient (persists to user_notifications + OS push)
                  supabase.functions.invoke('send-push', {
                    body: { userId: currentDose.patientId, title, body, notification: { title, message, type: 'system' } }
                  }).catch(() => {});
-                 // Notify every connected caregiver
                  const patName = get().registeredUsers.find(u => u.id === currentDose.patientId)?.name || 'Il paziente';
                  get().connections
                    .filter(c => c.patientId === currentDose.patientId && c.permissions.view)
@@ -1707,11 +1695,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
              if (med && med.totalDoses > 0) {
                const doseUnits = parseFloat(currentDose.dosage) || 1;
                const restored = med.remainingDoses + doseUnits;
+               // Optimistic local update only — trigger handles DB restore.
+               // No client-side DB update to avoid double-counting with trigger.
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: restored } : m)
                }));
-               supabase.from('medications').update({ remaining_doses: restored }).eq('id', med.id)
-                 .then(({ error }) => { if (error) console.warn('[stock-undo] blocked:', error.code); });
              }
            }
            await new Promise(r => setTimeout(r, 300));
