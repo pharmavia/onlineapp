@@ -435,7 +435,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
                 inputMode="decimal"
                 autoFocus
                 value={inputValue}
-                onChange={e => setInputValue(e.target.value.replace(',', '.'))}
+                onChange={e => setInputValue(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAdd()}
                 placeholder="0"
                 className={`w-full max-w-xs p-6 rounded-2xl border-2 text-center text-6xl font-black outline-none transition-all placeholder:opacity-20 ${settings.isDarkMode ? `border-emerald-900/40 bg-emerald-950/30 ${textColor} focus:border-emerald-500` : `border-slate-200 bg-slate-50 ${textColor} focus:border-emerald-500`}`}
@@ -454,7 +454,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
               // event so the value is captured in a single tap.
               onMouseDown={(e) => { e.preventDefault(); handleAdd(); }}
               onClick={handleAdd}
-              disabled={activeVitalType === VitalType.PRESSURE ? (!systolicValue || !diastolicValue) : !inputValue}
+              disabled={activeVitalType === VitalType.PRESSURE ? (!systolicValue || !diastolicValue) : !/[0-9]/.test(inputValue)}
               className="w-full py-5 bg-emerald-500 text-white rounded-2xl font-black text-base shadow-lg shadow-emerald-500/20 active:scale-95 disabled:opacity-30 transition-all"
             >
               Salva Analisi
