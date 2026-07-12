@@ -283,7 +283,8 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
         </div>
         <div className={isListView ? "space-y-1" : "space-y-3"}>
           {activeMeds.length > 0 ? activeMeds.map((m) => {
-            const lowStock = m.remainingDoses < 5;
+            // Use the medication's own threshold, not a hardcoded value
+            const lowStock = m.totalDoses > 0 && m.remainingDoses <= m.lowStockThreshold;
             const activeRequest = refillRequests.find(r => 
               String(r.patientId) === String(targetPatientId) && 
               String(r.medicationId) === String(m.id) && 
@@ -336,12 +337,15 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
                       </div>
                       <div className="flex-1 min-w-0">
                         <h4 className={`font-black text-sm leading-tight ${textColor} truncate`}>{m.name}</h4>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center space-x-2 flex-wrap gap-y-0.5">
                           <p className="text-[10px] font-bold opacity-40 uppercase tracking-tight">{m.dosage}</p>
                           {activeRequest && (
                             <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${activeRequest.status === 'READY' ? 'bg-blue-500 text-white' : 'bg-emerald-500/10 text-emerald-500'}`}>
                               {activeRequest.status === 'READY' ? 'Pronto' : 'Inviato'}
                             </span>
+                          )}
+                          {lowStock && (
+                            <span className="text-[8px] font-black text-amber-500">⚠️ scorta bassa</span>
                           )}
                         </div>
                       </div>
@@ -448,6 +452,9 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
                         <h4 className={`font-black text-xl leading-tight mb-1 ${textColor} break-words`}>{m.name}</h4>
                         <p className="text-[11px] font-bold opacity-40 uppercase tracking-tight">{m.dosage}</p>
                         {m.instructions && <p className="text-[10px] font-medium opacity-30 italic mt-2 leading-tight line-clamp-2">{m.instructions}</p>}
+                        {lowStock && (
+                          <p className="text-[9px] font-black text-amber-500 mt-1">⚠️ Scorta bassa — ordina presto</p>
+                        )}
                       </div>
                     </div>
                     <div className="text-right ml-4 shrink-0">
@@ -536,29 +543,47 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
             
             {showArchived && (
               <div className="mt-4 space-y-3 animate-in slide-in-from-top duration-300">
-                {archivedMeds.map(m => (
-                  <div key={m.id} className={`p-4 rounded-xl border ${cardBg} ${borderColor} opacity-60 flex items-center justify-between shadow-sm`}>
-                    <div className="flex items-center space-x-3">
-                      <div className="w-10 h-10 rounded-lg bg-slate-500/10 text-slate-500 flex items-center justify-center">
-                        <Package size={18} />
+                {archivedMeds.map(m => {
+                  const isConfirmingArchivedDelete = confirmDeleteId === m.id;
+                  return (
+                  <div key={m.id} className={`p-4 rounded-xl border ${cardBg} ${borderColor} opacity-60 shadow-sm transition-all ${isConfirmingArchivedDelete ? 'opacity-100' : ''}`}>
+                    {isConfirmingArchivedDelete ? (
+                      <div className="space-y-3 animate-in zoom-in duration-200">
+                        <div className="flex flex-col items-center text-center space-y-1">
+                          <AlertTriangle size={24} className="text-rose-500" />
+                          <p className="text-xs font-black uppercase text-rose-500 tracking-widest">Eliminare definitivamente?</p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button onClick={() => { setConfirmDeleteId(null); handleDelete(m.id); }} className="py-2.5 bg-rose-500 text-white rounded-xl font-black text-[10px] uppercase shadow-lg active:scale-95 transition-all">Elimina</button>
+                          <button onClick={() => setConfirmDeleteId(null)} className="py-2.5 bg-slate-500/10 text-slate-500 rounded-xl font-black text-[10px] uppercase active:scale-95 transition-all">Annulla</button>
+                        </div>
                       </div>
-                      <div>
-                        <h4 className={`font-black text-sm ${textColor}`}>{m.name}</h4>
-                        <p className="text-[8px] font-bold uppercase opacity-40">{m.dosage}</p>
-                      </div>
-                    </div>
-                    {canEdit && (
-                      <div className="flex space-x-1">
-                        <button onClick={() => handleToggleArchive(m.id, true)} className="p-2 bg-emerald-500/10 text-emerald-500 rounded-lg border border-emerald-500/10 active:scale-90">
-                           <RotateCcw size={16} />
-                        </button>
-                        <button onClick={() => setConfirmDeleteId(m.id)} className="p-2 bg-rose-500/10 text-rose-500 rounded-lg border border-rose-500/10 active:scale-90">
-                           <Trash2 size={16} />
-                        </button>
+                    ) : (
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-3">
+                          <div className="w-10 h-10 rounded-lg bg-slate-500/10 text-slate-500 flex items-center justify-center">
+                            <Package size={18} />
+                          </div>
+                          <div>
+                            <h4 className={`font-black text-sm ${textColor}`}>{m.name}</h4>
+                            <p className="text-[8px] font-bold uppercase opacity-40">{m.dosage}</p>
+                          </div>
+                        </div>
+                        {canEdit && (
+                          <div className="flex space-x-1">
+                            <button onClick={() => handleToggleArchive(m.id, true)} className="p-2 bg-emerald-500/10 text-emerald-500 rounded-lg border border-emerald-500/10 active:scale-90">
+                               <RotateCcw size={16} />
+                            </button>
+                            <button onClick={() => setConfirmDeleteId(m.id)} className="p-2 bg-rose-500/10 text-rose-500 rounded-lg border border-rose-500/10 active:scale-90">
+                               <Trash2 size={16} />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

@@ -106,8 +106,8 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
   };
 
   const handleBack = () => {
-    setActivePatient(null);
-    if (onBack) onBack();
+    // Go back to the patient's Oggi view (not the caregiver hub patient list)
+    (window as any).navigateTo?.('oggi');
   };
 
   const handleExportPDF = async () => {

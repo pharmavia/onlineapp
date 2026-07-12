@@ -446,6 +446,9 @@ CREATE POLICY medications_insert ON public.medications FOR INSERT WITH CHECK (
 CREATE POLICY medications_update ON public.medications FOR UPDATE USING (
   patient_id = auth.uid()
   OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = medications.patient_id AND caregiver_id = auth.uid() AND (permissions->>'edit')::boolean = true)
+  -- Also allow caregivers with 'confirm' to update medications so stock can
+  -- be decremented when they confirm a dose on behalf of the patient.
+  OR EXISTS (SELECT 1 FROM public.connections WHERE patient_id = medications.patient_id AND caregiver_id = auth.uid() AND (permissions->>'confirm')::boolean = true)
 );
 CREATE POLICY medications_delete ON public.medications FOR DELETE USING (
   patient_id = auth.uid()

@@ -1480,6 +1480,23 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           console.error("Update Refill Status Error:", error);
           return;
         }
+        // When a refill is picked up or delivered, reset stock to a full package
+        if (status === 'PICKED_UP' || status === 'DELIVERED') {
+          const refill = get().refillRequests.find(r => r.id === id);
+          if (refill?.medicationId) {
+            const med = get().medications.find(m => m.id === refill.medicationId);
+            if (med && med.totalDoses > 0) {
+              await supabase.from('medications')
+                .update({ remaining_doses: med.totalDoses })
+                .eq('id', refill.medicationId);
+              set(state => ({
+                medications: state.medications.map(m =>
+                  m.id === refill.medicationId ? { ...m, remainingDoses: med.totalDoses } : m
+                )
+              }));
+            }
+          }
+        }
         // Trigger external gestione webhook on terminal states for stock sync
         if (status === 'PICKED_UP' || status === 'DELIVERED') {
           const state = get();
@@ -1590,10 +1607,15 @@ export const usePharmaviaStore = create<PharmaviaState>()(
              if (med && med.totalDoses > 0 && med.remainingDoses > 0) {
                const doseUnits = parseFloat(currentDose.dosage) || 1;
                const newRemaining = Math.max(0, med.remainingDoses - doseUnits);
-               await supabase.from('medications')
+               // Update DB — works for patients; caregivers need the updated RLS
+               // policy (medications_update allows confirm permission) to succeed.
+               // Always update local state regardless so the UI is correct instantly.
+               supabase.from('medications')
                  .update({ remaining_doses: newRemaining })
-                 .eq('id', med.id);
-               // Update local state optimistically
+                 .eq('id', med.id)
+                 .then(() => {})
+                 .catch(() => {});
+               // Optimistic local update (no await — keeps the UI snappy)
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: newRemaining } : m)
                }));
