@@ -175,16 +175,17 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
        setToast("Non hai il permesso di annullare le dosi", "error");
        return;
     }
+    // Remove from the optimistic taken-set FIRST so the UI updates immediately
+    // when undoDoseStatus's synchronous optimistic store update fires in the
+    // same render batch — no waiting for fetchInitialData to complete.
+    setLocalTakenIds(prev => { const next = new Set(prev); next.delete(did); return next; });
     setUpdatingDoseId(did);
     try {
       const { undoDoseStatus } = usePharmaviaStore.getState();
       await undoDoseStatus(did);
-      setLocalTakenIds(prev => {
-        const next = new Set(prev);
-        next.delete(did);
-        return next;
-      });
     } catch (err) {
+      // Roll back the optimistic removal if the undo actually failed
+      setLocalTakenIds(prev => new Set(prev).add(did));
       console.error("Undo operation failed");
     } finally {
       setUpdatingDoseId(null);
