@@ -819,9 +819,34 @@ const Profile: React.FC = () => {
               
               <div className="space-y-3">
                  {[
-                    { key: 'view', label: 'Visualizza Terapia', desc: 'Può vedere i farmaci e le assunzioni' },
-                    { key: 'edit', label: 'Gestisci Terapia & Refill', desc: 'Può modificare i farmaci e richiedere refill' },
-                    { key: 'confirm', label: 'Conferma Assunzioni', desc: 'Può segnare i farmaci come presi' }
+                    {
+                      key: 'view',
+                      icon: '👁',
+                      label: 'Monitora',
+                      desc: 'Vede terapia, vitali e aderenza in tempo reale. Riceve avvisi per dose mancata e scorta bassa.',
+                      also: ['notify'],
+                    },
+                    {
+                      key: 'confirm',
+                      icon: '✅',
+                      label: 'Conferma Dosi',
+                      desc: 'Può segnare i farmaci come presi per conto del paziente.',
+                      also: [],
+                    },
+                    {
+                      key: 'edit',
+                      icon: '💊',
+                      label: 'Gestione Terapia',
+                      desc: 'Può aggiungere, modificare e rimuovere farmaci e orari di assunzione.',
+                      also: ['canAdd'],
+                    },
+                    {
+                      key: 'manageRefills',
+                      icon: '🛒',
+                      label: 'Ordini & Refill',
+                      desc: 'Può richiedere il rifornimento dei farmaci alla farmacia partner e gestire le consegne.',
+                      also: [],
+                    },
                  ].map((perm) => {
                     const conn = connections.find(c => c.caregiverId === managingCaregiverId);
                     const val = conn?.permissions[perm.key as keyof typeof conn.permissions];
@@ -832,26 +857,21 @@ const Profile: React.FC = () => {
                           disabled={isInitialDataLoading}
                           onClick={() => {
                              if (conn) {
-                                let newPerms = { ...conn.permissions, [perm.key]: !val };
-                                if (perm.key === 'edit') {
-                                   newPerms.canAdd = !val;
-                                   newPerms.manageRefills = !val;
-                                }
-                                // Keep notify in sync with view if it still exists in DB
-                                if (perm.key === 'view') {
-                                   newPerms.notify = !val;
-                                }
+                                const newPerms = { ...conn.permissions, [perm.key]: !val };
+                                // Sync linked permissions
+                                perm.also.forEach(k => { (newPerms as any)[k] = !val; });
                                 handleUpdatePermissions(managingCaregiverId, newPerms);
                              }
                           }}
-                          className={`w-full p-5 rounded-md border flex items-center justify-between transition-all text-left disabled:opacity-50 ${val ? 'bg-emerald-500 text-white border-emerald-400 shadow-lg' : settings.isDarkMode ? 'bg-emerald-950/20 border-emerald-900/20 text-white/40' : 'bg-slate-50 border-slate-200 text-slate-400'}`}
+                          className={`w-full p-4 rounded-xl border flex items-center gap-3 transition-all text-left disabled:opacity-50 ${val ? 'bg-emerald-500 text-white border-emerald-400 shadow-md' : settings.isDarkMode ? 'bg-emerald-950/20 border-emerald-900/20 text-white/50' : 'bg-slate-50 border-slate-200 text-slate-500'}`}
                        >
-                          <div className="space-y-1">
-                             <span className="text-[11px] font-black uppercase tracking-widest block">{perm.label}</span>
-                             <p className={`text-[8px] font-bold uppercase tracking-tighter opacity-60 ${val ? 'text-white' : 'text-emerald-500'}`}>{perm.desc}</p>
+                          <span className="text-lg shrink-0">{perm.icon}</span>
+                          <div className="flex-1 space-y-0.5">
+                             <span className="text-[11px] font-black uppercase tracking-wider block">{perm.label}</span>
+                             <p className={`text-[8px] font-medium leading-tight ${val ? 'text-white/70' : settings.isDarkMode ? 'text-white/30' : 'text-slate-400'}`}>{perm.desc}</p>
                           </div>
-                          <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${val ? 'bg-white border-white' : 'border-white/10'}`}>
-                             {val && <Check size={12} className="text-emerald-500" strokeWidth={4} />}
+                          <div className={`w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center ${val ? 'bg-white border-white' : 'border-current opacity-20'}`}>
+                             {val && <Check size={11} className="text-emerald-500" strokeWidth={4} />}
                           </div>
                        </button>
                     );

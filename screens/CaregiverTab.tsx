@@ -1,6 +1,6 @@
 
 import React, { useEffect } from 'react';
-import { ShieldCheck, ChevronRight, Activity, Flame, Users, Clock, RefreshCw, Bell, Info } from 'lucide-react';
+import { ShieldCheck, ChevronRight, Activity, Flame, Users, Clock, RefreshCw, Bell, Info, Package, AlertTriangle, ShoppingBag } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { DoseStatus } from '../types';
 import { format } from 'date-fns';
@@ -10,7 +10,7 @@ interface CaregiverTabProps {
 }
 
 const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
-  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser, fetchInitialData, isInitialDataLoading, updateCaregiverMissedDelay, setToast } = usePharmaviaStore();
+  const { connections, registeredUsers, medications, doses, settings, sentRequests, currentUser, fetchInitialData, isInitialDataLoading, updateCaregiverMissedDelay, setToast, requestRefill, pharmacies } = usePharmaviaStore();
   const todayStr = format(new Date(), 'yyyy-MM-dd');
 
   // Force-refresh every time this view is shown so a connection approved while the
@@ -136,6 +136,67 @@ const CaregiverTab: React.FC<CaregiverTabProps> = ({ onPatientSelect }) => {
                         ))}
                       </div>
                     </div>
+
+                    {/* Medication overview — visible without clicking through */}
+                    {(() => {
+                      const patientMeds = medications.filter(m => m.patientId === conn.patientId && !m.isArchived);
+                      if (patientMeds.length === 0) return null;
+                      const lowStock = patientMeds.filter(
+                        m => m.totalDoses > 0 && m.remainingDoses <= m.lowStockThreshold
+                      );
+                      return (
+                        <div className="mt-2 space-y-1.5" onClick={e => e.stopPropagation()}>
+                          {/* Summary row */}
+                          <div className="flex items-center gap-1.5">
+                            <Package size={9} className={settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'} />
+                            <span className={`text-[8px] font-bold ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                              {patientMeds.length} farm.
+                            </span>
+                            {lowStock.length > 0 && (
+                              <span className="flex items-center gap-0.5 text-[8px] font-black text-amber-500">
+                                <AlertTriangle size={8} />
+                                {lowStock.length} scorta bassa
+                              </span>
+                            )}
+                          </div>
+                          {/* Low-stock medicine chips with optional refill button */}
+                          {lowStock.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {lowStock.map(med => {
+                                const outOfStock = med.remainingDoses === 0;
+                                const pharmacy = pharmacies.find(p => p.id === med.preferredPharmacyId);
+                                const canRefill = conn.permissions.manageRefills && pharmacy;
+                                return (
+                                  <div
+                                    key={med.id}
+                                    className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[8px] font-black ${
+                                      outOfStock
+                                        ? 'bg-red-500/10 text-red-500'
+                                        : 'bg-amber-500/10 text-amber-500'
+                                    }`}
+                                  >
+                                    <span>{outOfStock ? '❌' : '📦'} {med.name}: {med.remainingDoses}</span>
+                                    {canRefill && (
+                                      <button
+                                        onClick={async e => {
+                                          e.stopPropagation();
+                                          const res = await requestRefill(conn.patientId, pharmacy!.id, med.id);
+                                          if (res.success) setToast(`Refill richiesto: ${med.name} ✅`, 'success');
+                                          else setToast(res.error || 'Errore refill', 'error');
+                                        }}
+                                        className="ml-0.5 underline text-emerald-500 active:scale-90 transition-all"
+                                      >
+                                        ordina
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
                 <ChevronRight size={20} className="text-emerald-500 opacity-20 group-hover:opacity-100 group-hover:translate-x-1 transition-all shrink-0" />

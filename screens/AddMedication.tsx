@@ -23,8 +23,10 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
   const [saveError, setSaveError] = useState('');
 
   // Separate dosage qty/unit state to avoid number-input keyboard issues on iOS
-  // Direct numeric inputs — number | '' allows clearing the field while typing
+  // dosageQtyStr = raw displayed string (allows typing "0.5" without intermediate rejection)
+  // dosageQty    = parsed number (used for math and validation)
   const [dosageQty, setDosageQty] = useState<number | ''>(1);
+  const [dosageQtyStr, setDosageQtyStr] = useState<string>('1');
   const [dosageUnit, setDosageUnit] = useState('compressa');
   const [stockQty, setStockQty] = useState<number | ''>(0);
   const [thresholdQty, setThresholdQty] = useState<number | ''>(5);
@@ -75,6 +77,7 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
         const qty = parseFloat(parts[0]) || 1;
         const unit = parts.slice(1).join(' ') || 'compressa';
         setDosageQty(qty);
+        setDosageQtyStr(String(qty));
         setDosageUnit(unit);
         setStockQty(rest.remainingDoses ?? 0);
         setThresholdQty(rest.lowStockThreshold ?? 5);
@@ -204,13 +207,16 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
                   inputMode="decimal"
                   min="0.5"
                   step="0.5"
-                  value={dosageQty}
+                  value={dosageQtyStr}
                   placeholder="1"
                   onChange={e => {
                     const raw = e.target.value;
+                    setDosageQtyStr(raw);
                     if (raw === '') { setDosageQty(''); return; }
-                    const n = parseFloat(raw);
+                    // Normalize Italian comma decimal separator (1,5 → 1.5)
+                    const n = parseFloat(raw.replace(',', '.'));
                     if (!isNaN(n) && n > 0) { setDosageQty(n); syncDosage(n, dosageUnit); }
+                    else { setDosageQty(''); }
                   }}
                   className={`w-28 text-center p-4 rounded-xl border-2 text-2xl font-black outline-none focus:border-emerald-500 transition-all ${settings.isDarkMode ? 'border-[#082b1d] bg-[#02140d] text-white' : 'border-slate-200 bg-white text-slate-900'}`}
                 />
