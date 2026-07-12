@@ -285,7 +285,10 @@ RETURNS TABLE(id UUID, name TEXT) LANGUAGE plpgsql SECURITY DEFINER SET search_p
 BEGIN
   RETURN QUERY
     SELECT p.id, p.name FROM public.profiles p
-    WHERE UPPER(TRIM(p.patient_code)) = UPPER(TRIM(p_code)) AND p.status = 'active';
+    WHERE UPPER(TRIM(p.patient_code)) = UPPER(TRIM(p_code))
+      AND p.status = 'active'
+      -- Code is only usable while subscription is active or in the cancelling grace period
+      AND p.subscription_status IN ('active', 'cancelling');
 END; $$;
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()

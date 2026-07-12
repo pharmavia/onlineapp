@@ -2,11 +2,12 @@
 // Deploy: supabase functions deploy create-checkout-session
 //
 // Required secrets (supabase secrets set ...):
-//   STRIPE_SECRET_KEY     — sk_live_... or sk_test_...
-//   STRIPE_PRICE_ID       — price_... (the recurring price for the 1.99€/month plan)
-//   SITE_URL              — e.g. https://app.pharmavia.it
-//   SUPABASE_URL          — automatically injected by Supabase
-//   SUPABASE_SERVICE_ROLE_KEY — automatically injected by Supabase
+//   STRIPE_SECRET_KEY          — sk_live_... or sk_test_...
+//   STRIPE_PRICE_ID            — price_... (1.99€/month recurring price)
+//   STRIPE_PRICE_ID_YEARLY     — price_... (19.90€/year recurring price)
+//   SITE_URL                   — e.g. https://app.pharmavia.it
+//   SUPABASE_URL               — automatically injected by Supabase
+//   SUPABASE_SERVICE_ROLE_KEY  — automatically injected by Supabase
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.48.1';
@@ -65,22 +66,28 @@ serve(async (req) => {
       await supabase.from('profiles').update({ stripe_customer_id: customerId }).eq('id', user.id);
     }
 
+    // Determine which price to use based on planType (default: monthly)
+    const body = await req.json().catch(() => ({}));
+    const planType: 'monthly' | 'yearly' = body?.planType === 'yearly' ? 'yearly' : 'monthly';
+    const priceId = planType === 'yearly'
+      ? (Deno.env.get('STRIPE_PRICE_ID_YEARLY') ?? Deno.env.get('STRIPE_PRICE_ID')!)
+      : Deno.env.get('STRIPE_PRICE_ID')!;
+
     const siteUrl = Deno.env.get('SITE_URL') || 'http://localhost:5173';
 
     // Create Checkout Session
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
       mode: 'subscription',
-      payment_method_types: ['card'],  // Add 'paypal' when your Stripe account has it enabled
-      line_items: [{ price: Deno.env.get('STRIPE_PRICE_ID')!, quantity: 1 }],
-      // {CHECKOUT_SESSION_ID} is a Stripe template variable replaced server-side
+      payment_method_types: ['card'],
+      line_items: [{ price: priceId, quantity: 1 }],
       success_url: `${siteUrl}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${siteUrl}/?checkout=cancelled`,
       allow_promotion_codes: true,
       subscription_data: {
-        metadata: { supabase_user_id: user.id },
+        metadata: { supabase_user_id: user.id, plan_type: planType },
       },
-      metadata: { supabase_user_id: user.id },
+      metadata: { supabase_user_id: user.id, plan_type: planType },
     });
 
     return new Response(

@@ -385,6 +385,8 @@ const App: React.FC = () => {
 
   // Watch for new notifications arriving via Realtime and show an in-app toast
   const { notifications } = usePharmaviaStore();
+  // Also grab caregiver connection requests for badge count
+  const { requests: connectionRequests } = usePharmaviaStore();
   const initialNotifsSeededRef = useRef(false);
   useEffect(() => {
     // Wait until initial sync completes so we don't re-fire pushes for
@@ -424,6 +426,21 @@ const App: React.FC = () => {
       }
     }
   }, [onboarded, notifications, isSyncing]);
+
+  // ── App icon badge (iOS 16.4+ / Android Chrome) ─────────────────────────────
+  // Keeps the home-screen badge in sync with the real unread count whenever
+  // the app is open. The service worker handles badge updates when the app
+  // is closed/backgrounded (driven by the push payload's `badge` field).
+  useEffect(() => {
+    if (!onboarded) return;
+    if (!('setAppBadge' in navigator)) return; // API not supported on this device
+    const unread = notifications.filter(n => !n.read).length + (connectionRequests?.length ?? 0);
+    if (unread > 0) {
+      navigator.setAppBadge(unread).catch(() => {});
+    } else {
+      navigator.clearAppBadge().catch(() => {});
+    }
+  }, [onboarded, notifications, connectionRequests]);
 
   useEffect(() => {
     if (onboarded && currentUser?.id) {

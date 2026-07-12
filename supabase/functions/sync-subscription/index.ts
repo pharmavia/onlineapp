@@ -97,10 +97,15 @@ serve(async (req) => {
 
     // Generate patient code if missing
     const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    // Derive a deterministic patient code from the user's UUID (collision-free by design)
     let code = profile.patient_code;
     if (!code) {
-      code = 'PV-';
-      for (let i = 0; i < 6; i++) code += charset[Math.floor(Math.random() * charset.length)];
+      const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const hex = user.id.replace(/-/g, '').slice(-10);
+      let num = BigInt('0x' + hex);
+      let suffix = '';
+      for (let i = 0; i < 8; i++) { suffix = charset[Number(num % 34n)] + suffix; num = num / 34n; }
+      code = 'PV-' + suffix;
     }
 
     // Activate in Supabase

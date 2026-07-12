@@ -91,7 +91,8 @@ interface PharmaviaState {
   sendSOS: () => Promise<void>;
   
   generatePatientCode: () => Promise<void>;
-  subscribe: () => Promise<void>;
+  subscribe: (planType?: 'monthly' | 'yearly') => Promise<void>;
+  cancelSubscription: () => Promise<{ success: boolean; error?: string }>;
   approveRequest: (requestId: string) => Promise<void>;
   rejectRequest: (requestId: string) => Promise<void>;
   updateConnection: (caregiverId: string, perms: Connection['permissions']) => Promise<void>;
@@ -543,6 +544,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             status: p.status || 'active', 
             registrationStatus: p.registration_status as any,
             subscriptionStatus: (p.subscription_status || 'inactive') as any,
+            subscriptionEndsAt: p.subscription_ends_at || undefined,
+            stripeSubscriptionId: p.stripe_subscription_id || undefined,
             patientCode: p.patient_code, streak: p.streak, pharmacyId: p.pharmacy_id, 
             phone: p.phone, taxCode: p.tax_code, avatarUrl: p.avatar_url,
             showIntro: p.show_intro ?? true,
@@ -820,26 +823,21 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
       },
 
-      subscribe: async () => {
+      subscribe: async (planType: 'monthly' | 'yearly' = 'monthly') => {
         const user = get().currentUser;
         if (!user) return;
 
         try {
-          // Call the Stripe Checkout Session creator Edge Function.
-          // In development (no STRIPE_SECRET_KEY set), this will error and fall through
-          // to the legacy dev-only path below.
           const { data, error } = await supabase.functions.invoke('create-checkout-session', {
-            body: {}
+            body: { planType }
           });
 
           if (!error && data?.url) {
-            // Redirect to Stripe Checkout (leaves the SPA)
             window.location.href = data.url;
             return;
           }
 
           if (!error && data?.already_subscribed) {
-            // User somehow already has an active subscription — sync local state
             const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
             let code = user.patientCode || 'PV-';
             if (!user.patientCode) {
@@ -849,10 +847,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             return;
           }
 
-          // ── Dev / fallback path (no Stripe configured) ──────────
-          // This path is intentional for local development ONLY.
-          // In production the Edge Function will always return a Stripe URL.
-          console.warn('[subscribe] Stripe not configured \u2014 activating locally for dev testing.');
+          // Dev / fallback path (no Stripe configured) — local development ONLY
+          console.warn('[subscribe] Stripe not configured — activating locally for dev testing.');
           const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
           let code = 'PV-';
           for (let i = 0; i < 6; i++) code += charset.charAt(Math.floor(Math.random() * charset.length));
@@ -869,9 +865,28 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
       },
 
+      cancelSubscription: async () => {
+        const user = get().currentUser;
+        if (!user) return { success: false, error: 'Non loggato' };
+        try {
+          const { data, error } = await supabase.functions.invoke('cancel-subscription', { body: {} });
+          if (error) return { success: false, error: error.message || 'Errore' };
+          if (!data?.success) return { success: false, error: data?.error || 'Errore' };
+          set(state => ({
+            currentUser: state.currentUser
+              ? { ...state.currentUser, subscriptionStatus: 'cancelling' as any, subscriptionEndsAt: data.endsAt }
+              : null
+          }));
+          await get().fetchInitialData(true);
+          return { success: true };
+        } catch (e: any) {
+          return { success: false, error: e.message || 'Errore' };
+        }
+      },
+
       generatePatientCode: async () => {
         const user = get().currentUser;
-        if (!user || user.subscriptionStatus !== 'active') return;
+        if (!user || (user.subscriptionStatus !== 'active' && user.subscriptionStatus !== 'cancelling')) return;
         const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
         let code = 'PV-';
         for (let i = 0; i < 6; i++) { code += charset.charAt(Math.floor(Math.random() * charset.length)); }
@@ -930,6 +945,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             status: finalProfile.status, 
             registrationStatus: finalProfile.registration_status as any,
             subscriptionStatus: (finalProfile.subscription_status || 'inactive') as any,
+            subscriptionEndsAt: finalProfile.subscription_ends_at || undefined,
+            stripeSubscriptionId: finalProfile.stripe_subscription_id || undefined,
             patientCode: finalProfile.patient_code,
             pharmacyId: finalProfile.pharmacy_id, 
             phone: finalProfile.phone, 

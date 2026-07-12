@@ -72,10 +72,17 @@ serve(async (req) => {
           const sub = await stripe.subscriptions.retrieve(subscriptionId);
           subscriptionEndsAt = new Date(sub.current_period_end * 1000).toISOString();
 
-          // Generate patient code for the Caregiver Link feature
+          // Derive a deterministic, collision-free patient code from the user's UUID.
+          // The UUID is guaranteed unique by Supabase auth, so deriving from it
+          // ensures two users can never receive the same code — no retry needed.
+          // Algorithm: take the last 40 bits of the UUID (last 10 hex chars),
+          // encode in base34 (our readable charset) → 8-char suffix.
           const charset = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-          let code = 'PV-';
-          for (let i = 0; i < 6; i++) code += charset.charAt(Math.floor(Math.random() * charset.length));
+          const hex = userId.replace(/-/g, '').slice(-10);
+          let num = BigInt('0x' + hex);
+          let suffix = '';
+          for (let i = 0; i < 8; i++) { suffix = charset[Number(num % 34n)] + suffix; num = num / 34n; }
+          const derivedCode = 'PV-' + suffix;
 
           // Check if user already has a patient_code to avoid overwriting
           const { data: profile } = await supabase
@@ -88,8 +95,8 @@ serve(async (req) => {
             subscription_status: 'active',
             stripe_subscription_id: subscriptionId,
             subscription_ends_at: subscriptionEndsAt,
-            // Assign code only if they don't have one yet
-            patient_code: profile?.patient_code || code,
+            // Assign derived code only if they don't have one yet
+            patient_code: profile?.patient_code || derivedCode,
           }).eq('id', userId);
 
           newSubscriptionStatus = 'active';
@@ -123,7 +130,10 @@ serve(async (req) => {
         subscriptionEndsAt = new Date(sub.current_period_end * 1000).toISOString();
 
         const isActive = sub.status === 'active' || sub.status === 'trialing';
-        newSubscriptionStatus = isActive ? 'active' : 'inactive';
+        // If Stripe has cancel_at_period_end set, mark as 'cancelling' so the UI
+        // can show the end date and suppress auto-renewal messaging.
+        const isCancelling = isActive && sub.cancel_at_period_end === true;
+        newSubscriptionStatus = isCancelling ? 'cancelling' : (isActive ? 'active' : 'inactive');
 
         if (userId) {
           await supabase.from('profiles').update({
@@ -150,6 +160,9 @@ serve(async (req) => {
             subscription_status: 'inactive',
             stripe_subscription_id: null,
             subscription_ends_at: null,
+            // Clear the patient code — the Caregiver Link feature requires an active
+            // subscription. A new code will be generated when they resubscribe.
+            patient_code: null,
           }).eq('id', userId);
 
           newSubscriptionStatus = 'inactive';

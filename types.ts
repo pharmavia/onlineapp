@@ -8,8 +8,10 @@ export interface UserProfile {
   role: UserRole;
   status?: 'active' | 'suspended';
   registrationStatus?: 'provisioned' | 'active' | 'invited';
-  subscriptionStatus?: 'active' | 'inactive'; 
-  patientCode?: string; 
+  subscriptionStatus?: 'active' | 'inactive' | 'cancelling';
+  subscriptionEndsAt?: string;
+  stripeSubscriptionId?: string;
+  patientCode?: string;
   streak?: number;
   lastTakenDate?: string;
   pharmacyId?: string;

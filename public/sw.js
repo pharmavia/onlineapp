@@ -54,11 +54,16 @@ self.addEventListener('fetch', e => {
   );
 });
 
-// ── Push: display notification ────────────────────────────────────────────────
+// ── Push: display notification + update app badge ─────────────────────────────
 self.addEventListener('push', e => {
   if (!e.data) return;
-  let data = { title: 'PharmaVia', body: '', url: '/' };
+  let data = { title: 'PharmaVia', body: '', url: '/', badge: 0 };
   try { data = { ...data, ...e.data.json() }; } catch { data.body = e.data.text(); }
+
+  // Update the app icon badge (works on iOS 16.4+ and Android Chrome/Samsung)
+  if ('setAppBadge' in self.registration) {
+    self.registration.setAppBadge(data.badge > 0 ? data.badge : 1).catch(() => {});
+  }
 
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clients => {
@@ -80,10 +85,15 @@ self.addEventListener('push', e => {
   );
 });
 
-// ── Notification click: focus/open the app ───────────────────────────────────
+// ── Notification click: focus/open the app + clear badge ─────────────────────
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const targetUrl = e.notification.data?.url || '/';
+  // Clear the app badge — the foreground app will re-set it to the exact
+  // unread count once it loads and the store hydrates.
+  if ('clearAppBadge' in self.registration) {
+    self.registration.clearAppBadge().catch(() => {});
+  }
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
       // If a window is already open, navigate it to the URL

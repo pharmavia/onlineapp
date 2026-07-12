@@ -14,7 +14,7 @@ import { UserRole } from '../types';
 
 const Profile: React.FC = () => {
   const { 
-    settings, updateSettings, logout, currentUser, subscribe,
+    settings, updateSettings, logout, currentUser, subscribe, cancelSubscription,
     generatePatientCode, requests, pharmacies, requestHubDisconnection,
     connections, hubRequests, updateAvatar, deleteConnection, updateConnection,
     sendConnectionRequest, toggleTheme, isInitialDataLoading, deleteAccount, setToast,
@@ -63,6 +63,9 @@ const Profile: React.FC = () => {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<'monthly' | 'yearly'>('monthly');
   const [managingCaregiverId, setManagingCaregiverId] = useState<string | null>(null);
   // Self-edit personal data
   const [editingPersonalData, setEditingPersonalData] = useState(false);
@@ -110,7 +113,7 @@ const Profile: React.FC = () => {
 
   const isCaregiver = currentUser?.role === UserRole.CAREGIVER;
   const isPatient = currentUser?.role === UserRole.BASE_PATIENT || currentUser?.role === UserRole.HUB_PATIENT;
-  const hasActiveSub = currentUser?.subscriptionStatus === 'active';
+  const hasActiveSub = currentUser?.subscriptionStatus === 'active' || currentUser?.subscriptionStatus === 'cancelling';
   
   const rowBg = settings.isDarkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200';
   const textPrimary = settings.isDarkMode ? 'text-white' : 'text-slate-900';
@@ -194,6 +197,18 @@ const Profile: React.FC = () => {
   const handleGenerateCode = async () => {
     if (isInitialDataLoading) return;
     await generatePatientCode();
+  };
+
+  const handleCancelSubscription = async () => {
+    setIsCancelling(true);
+    const res = await cancelSubscription();
+    setIsCancelling(false);
+    setConfirmingCancel(false);
+    if (res.success) {
+      setToast('Abbonamento disdetto. Rimarrà attivo fino alla scadenza del periodo.', 'info');
+    } else {
+      setToast('Errore: ' + res.error, 'error');
+    }
   };
 
   const toggleSetting = (key: keyof typeof settings) => updateSettings({ [key]: !settings[key] });
@@ -749,105 +764,149 @@ const Profile: React.FC = () => {
                    </div>
 
                    <div className="space-y-4">
-                      <div className={`p-6 rounded-md border space-y-4 ${settings.isDarkMode ? 'bg-white/5 border-white/5' : 'bg-slate-50 border-slate-100'}`}>
-                         <p className={`text-[11px] font-bold leading-relaxed ${settings.isDarkMode ? 'text-white/70' : 'text-slate-600'}`}>
-                            Attivando il Caregiver Link, potrai condividere il tuo piano terapeutico con una persona di fiducia.
-                         </p>
-                         <div className="space-y-3">
-                            <div className={`flex items-start space-x-3 ${settings.isDarkMode ? 'text-white/70' : 'text-slate-600'}`}>
-                               <CheckCircle2 size={16} className="text-emerald-500 mt-0.5 shrink-0" />
-                               <span className="text-[10px] font-bold">Il caregiver può vedere se hai preso i farmaci in tempo reale.</span>
-                            </div>
-                            <div className={`flex items-start space-x-3 ${settings.isDarkMode ? 'text-white/70' : 'text-slate-600'}`}>
-                               <CheckCircle2 size={16} className="text-emerald-500 mt-0.5 shrink-0" />
-                               <span className="text-[10px] font-bold">Riceve notifiche automatiche se dimentichi una dose.</span>
-                            </div>
-                            <div className={`flex items-start space-x-3 ${settings.isDarkMode ? 'text-white/70' : 'text-slate-600'}`}>
-                               <CheckCircle2 size={16} className="text-emerald-500 mt-0.5 shrink-0" />
-                               <span className="text-[10px] font-bold">Può aiutarti a gestire il calendario delle medicine.</span>
-                            </div>
-                         </div>
+                      <div className={`p-5 rounded-md border space-y-3 ${settings.isDarkMode ? 'bg-white/5 border-white/5' : 'bg-slate-50 border-slate-100'}`}>
+                         {[
+                           'Il caregiver vede terapia e aderenza in tempo reale.',
+                           'Riceve notifiche automatiche per dosi mancate.',
+                           'Può aiutare a gestire il calendario delle medicine.',
+                         ].map((text, i) => (
+                           <div key={i} className={`flex items-start space-x-3 ${settings.isDarkMode ? 'text-white/70' : 'text-slate-600'}`}>
+                             <CheckCircle2 size={15} className="text-emerald-500 mt-0.5 shrink-0" />
+                             <span className="text-[10px] font-bold">{text}</span>
+                           </div>
+                         ))}
+                      </div>
+
+                      {/* Plan selection */}
+                      <div className="grid grid-cols-2 gap-3">
+                        <button
+                          onClick={() => setSelectedPlan('monthly')}
+                          className={`p-4 rounded-2xl border-2 text-left space-y-1 transition-all ${selectedPlan === 'monthly' ? 'border-emerald-500 bg-emerald-500/10' : settings.isDarkMode ? 'border-white/10' : 'border-slate-200'}`}
+                        >
+                          <p className="text-[9px] font-black uppercase text-emerald-500 tracking-widest">Mensile</p>
+                          <p className={`text-2xl font-black ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>1.99€</p>
+                          <p className={`text-[8px] font-bold ${settings.isDarkMode ? 'text-white/40' : 'text-slate-400'}`}>al mese</p>
+                        </button>
+                        <button
+                          onClick={() => setSelectedPlan('yearly')}
+                          className={`p-4 rounded-2xl border-2 text-left space-y-1 transition-all relative ${selectedPlan === 'yearly' ? 'border-emerald-500 bg-emerald-500/10' : settings.isDarkMode ? 'border-white/10' : 'border-slate-200'}`}
+                        >
+                          <div className="absolute -top-2.5 right-2 bg-amber-500 text-white text-[7px] font-black uppercase px-2 py-0.5 rounded-full tracking-wider">−17%</div>
+                          <p className="text-[9px] font-black uppercase text-emerald-500 tracking-widest">Annuale</p>
+                          <p className={`text-2xl font-black ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>19.90€</p>
+                          <p className={`text-[8px] font-bold ${settings.isDarkMode ? 'text-white/40' : 'text-slate-400'}`}>1.66€/mese</p>
+                        </button>
                       </div>
 
                       <button 
                         onClick={async () => {
                            setIsSubscribing(true);
-                           await subscribe();
+                           await subscribe(selectedPlan);
                            setIsSubscribing(false);
                         }}
                         disabled={isSubscribing}
-                        className="w-full py-6 bg-emerald-500 text-white rounded-md font-black text-xl shadow-2xl flex items-center justify-center space-x-3 active:scale-95 transition-all"
+                        className="w-full py-6 bg-emerald-500 text-white rounded-md font-black text-xl shadow-2xl flex items-center justify-center space-x-3 active:scale-95 transition-all disabled:opacity-60"
                       >
-                        {isSubscribing ? <Loader2 className="animate-spin" /> : <span>Attiva • 1.99€/mese</span>}
+                        {isSubscribing ? <Loader2 className="animate-spin" /> : (
+                          <span>Attiva • {selectedPlan === 'yearly' ? '19.90€/anno' : '1.99€/mese'}</span>
+                        )}
                       </button>
                       <p className={`text-[9px] font-bold text-center uppercase tracking-widest ${settings.isDarkMode ? 'text-white/20' : 'text-slate-400'}`}>Puoi annullare in qualsiasi momento</p>
                    </div>
                 </div>
               ) : (
-                <div className="space-y-8 max-h-[80vh] overflow-y-auto no-scrollbar">
+                <div className="space-y-6 max-h-[80vh] overflow-y-auto no-scrollbar">
                    <div className="space-y-4 text-center">
-                      <div className="w-20 h-20 bg-emerald-500/10 border-2 border-emerald-500 text-emerald-500 rounded-md flex items-center justify-center mx-auto shadow-2xl">
+                      <div className={`w-20 h-20 border-2 rounded-md flex items-center justify-center mx-auto shadow-2xl ${currentUser?.subscriptionStatus === 'cancelling' ? 'bg-amber-500/10 border-amber-500 text-amber-500' : 'bg-emerald-500/10 border-emerald-500 text-emerald-500'}`}>
                          <BadgeCheck size={40} strokeWidth={3} />
                       </div>
-                      <div className="space-y-2">
-                         <h3 className={`text-3xl font-black tracking-tighter ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Hub Attivo</h3>
-                         <p className="text-[10px] font-black uppercase text-emerald-500 tracking-[0.3em]">Il tuo codice univoco</p>
+                      <div className="space-y-1">
+                         <h3 className={`text-3xl font-black tracking-tighter ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>
+                           {currentUser?.subscriptionStatus === 'cancelling' ? 'In Disdetta' : 'Hub Attivo'}
+                         </h3>
+                         <p className={`text-[10px] font-black uppercase tracking-[0.3em] ${currentUser?.subscriptionStatus === 'cancelling' ? 'text-amber-500' : 'text-emerald-500'}`}>
+                           {currentUser?.subscriptionStatus === 'cancelling'
+                             ? `Attivo fino al ${currentUser?.subscriptionEndsAt ? new Date(currentUser.subscriptionEndsAt).toLocaleDateString('it-IT') : '--'}`
+                             : `Rinnovo: ${currentUser?.subscriptionEndsAt ? new Date(currentUser.subscriptionEndsAt).toLocaleDateString('it-IT') : '--'}`}
+                         </p>
                       </div>
                    </div>
 
-                   <div className="space-y-6">
-                      <div className={`p-8 border-2 rounded-md flex flex-col items-center space-y-4 group ${settings.isDarkMode ? 'bg-emerald-950/40 border-emerald-500/30' : 'bg-slate-100 border-slate-200'}`}>
-                         <p className={`text-4xl font-black tracking-[0.2em] font-mono ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{currentUser?.patientCode}</p>
-                         <button 
-                           onClick={handleCopyCode}
-                           className="flex items-center space-x-2 text-[10px] font-black uppercase text-emerald-500 tracking-widest bg-emerald-500/10 px-4 py-2 rounded-full"
-                         >
-                           {copySuccess ? <Check size={14} /> : <Copy size={14} />}
-                           <span>{copySuccess ? 'Copiato' : 'Copia Codice'}</span>
-                         </button>
-                      </div>
-
-                      <div className="space-y-4">
-                         <div className="flex items-center justify-between px-2">
-                            <h4 className={`text-[10px] font-black uppercase tracking-widest ${settings.isDarkMode ? 'text-white/40' : 'text-slate-400'}`}>Caregiver Collegati</h4>
-                            <span className="text-[10px] font-black text-emerald-500">{connections.filter(c => c.patientId === currentUser?.id).length}</span>
-                         </div>
-                         
-                         <div className="space-y-3">
-                            {connections.filter(c => c.patientId === currentUser?.id).map(conn => (
-                               <div key={conn.caregiverId} className={`p-4 rounded-md border flex items-center justify-between ${settings.isDarkMode ? 'bg-white/5 border-white/5' : 'bg-slate-50 border-slate-100'}`}>
-                                  <div className="flex items-center space-x-3">
-                                     <div className="w-8 h-8 rounded-md bg-emerald-500/20 text-emerald-500 flex items-center justify-center text-[10px] font-black">{conn.caregiverName.charAt(0)}</div>
-                                     <span className={`text-xs font-bold ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{conn.caregiverName}</span>
-                                  </div>
-                                  <button 
-                                    onClick={() => {
-                                       setShowSubscriptionModal(false);
-                                       setManagingCaregiverId(conn.caregiverId);
-                                    }}
-                                    className="p-2 bg-emerald-500/10 text-emerald-500 rounded-md"
-                                  >
-                                     <Settings2 size={14} />
-                                  </button>
-                               </div>
-                            ))}
-                            {connections.filter(c => c.patientId === currentUser?.id).length === 0 && (
-                               <div className="p-6 border-2 border-dashed border-white/5 rounded-2xl text-center">
-                                  <p className="text-[9px] font-bold text-white/20 uppercase tracking-widest">In attesa di collegamento...</p>
-                               </div>
-                            )}
-                         </div>
-                      </div>
-
-                      <div className="space-y-4 pt-4">
-                         <button 
-                           onClick={() => setShowSubscriptionModal(false)}
-                           className="w-full py-5 bg-white/5 text-white rounded-[2rem] font-black text-xs uppercase tracking-widest border border-white/10"
-                         >
-                           Chiudi
-                         </button>
-                      </div>
+                   {/* Patient code */}
+                   <div className={`p-6 border-2 rounded-md flex flex-col items-center space-y-4 ${settings.isDarkMode ? 'bg-emerald-950/40 border-emerald-500/30' : 'bg-slate-100 border-slate-200'}`}>
+                      <p className={`text-4xl font-black tracking-[0.2em] font-mono ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{currentUser?.patientCode}</p>
+                      <button 
+                        onClick={handleCopyCode}
+                        className="flex items-center space-x-2 text-[10px] font-black uppercase text-emerald-500 tracking-widest bg-emerald-500/10 px-4 py-2 rounded-full"
+                      >
+                        {copySuccess ? <Check size={14} /> : <Copy size={14} />}
+                        <span>{copySuccess ? 'Copiato' : 'Copia Codice'}</span>
+                      </button>
                    </div>
+
+                   {/* Connected caregivers */}
+                   <div className="space-y-3">
+                      <div className="flex items-center justify-between px-1">
+                        <h4 className={`text-[10px] font-black uppercase tracking-widest ${settings.isDarkMode ? 'text-white/40' : 'text-slate-400'}`}>Caregiver Collegati</h4>
+                        <span className="text-[10px] font-black text-emerald-500">{connections.filter(c => c.patientId === currentUser?.id).length}</span>
+                      </div>
+                      {connections.filter(c => c.patientId === currentUser?.id).map(conn => (
+                        <div key={conn.caregiverId} className={`p-4 rounded-md border flex items-center justify-between ${settings.isDarkMode ? 'bg-white/5 border-white/5' : 'bg-slate-50 border-slate-100'}`}>
+                          <div className="flex items-center space-x-3">
+                            <div className="w-8 h-8 rounded-md bg-emerald-500/20 text-emerald-500 flex items-center justify-center text-[10px] font-black">{conn.caregiverName.charAt(0)}</div>
+                            <span className={`text-xs font-bold ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{conn.caregiverName}</span>
+                          </div>
+                          <button onClick={() => { setShowSubscriptionModal(false); setManagingCaregiverId(conn.caregiverId); }} className="p-2 bg-emerald-500/10 text-emerald-500 rounded-md">
+                            <Settings2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                      {connections.filter(c => c.patientId === currentUser?.id).length === 0 && (
+                        <div className={`p-5 border-2 border-dashed rounded-2xl text-center ${settings.isDarkMode ? 'border-white/5' : 'border-slate-200'}`}>
+                          <p className={`text-[9px] font-bold uppercase tracking-widest ${settings.isDarkMode ? 'text-white/20' : 'text-slate-400'}`}>In attesa di collegamento...</p>
+                        </div>
+                      )}
+                   </div>
+
+                   {/* Subscription management */}
+                   {currentUser?.subscriptionStatus === 'cancelling' ? (
+                     <div className={`p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 text-center space-y-1`}>
+                       <p className="text-[9px] font-black uppercase tracking-widest text-amber-500">Abbonamento in Disdetta</p>
+                       <p className={`text-[10px] font-bold ${settings.isDarkMode ? 'text-white/50' : 'text-slate-500'}`}>
+                         Non verrà rinnovato. Il codice PV scadrà il {currentUser?.subscriptionEndsAt ? new Date(currentUser.subscriptionEndsAt).toLocaleDateString('it-IT') : '--'}.
+                       </p>
+                     </div>
+                   ) : !confirmingCancel ? (
+                     <button
+                       onClick={() => setConfirmingCancel(true)}
+                       className={`w-full py-3 rounded-xl border font-black text-[10px] uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-2 ${settings.isDarkMode ? 'border-rose-500/20 text-rose-500/60 hover:text-rose-500 hover:border-rose-500/40' : 'border-rose-200 text-rose-400 hover:text-rose-500'}`}
+                     >
+                       <X size={13} />
+                       Disdici Abbonamento
+                     </button>
+                   ) : (
+                     <div className="space-y-3">
+                       <p className={`text-[10px] font-bold text-center ${settings.isDarkMode ? 'text-white/60' : 'text-slate-500'}`}>
+                         L'abbonamento rimarrà attivo fino alla fine del periodo già pagato. Sei sicuro?
+                       </p>
+                       <div className="grid grid-cols-2 gap-3">
+                         <button onClick={() => setConfirmingCancel(false)} className={`py-3 rounded-xl border font-black text-[10px] uppercase tracking-widest ${settings.isDarkMode ? 'border-white/10 text-white/40' : 'border-slate-200 text-slate-400'}`}>
+                           Annulla
+                         </button>
+                         <button onClick={handleCancelSubscription} disabled={isCancelling} className="py-3 bg-rose-500 text-white rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-60">
+                           {isCancelling ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />}
+                           Conferma
+                         </button>
+                       </div>
+                     </div>
+                   )}
+
+                   <button 
+                     onClick={() => { setShowSubscriptionModal(false); setConfirmingCancel(false); }}
+                     className={`w-full py-4 rounded-2xl font-black text-xs uppercase tracking-widest border transition-all ${settings.isDarkMode ? 'bg-white/5 text-white/30 border-white/10' : 'bg-slate-100 text-slate-400 border-slate-200'}`}
+                   >
+                     Chiudi
+                   </button>
                 </div>
               )}
            </div>

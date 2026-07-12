@@ -40,6 +40,15 @@ serve(async (req) => {
       });
     }
 
+    // Count total unread notifications for this user to drive the app badge.
+    // Queried after the optional insert above so the new notification is included.
+    const { count: unreadCount } = await supabase
+      .from('user_notifications')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('read', false);
+    const badgeCount = unreadCount ?? 0;
+
     // Fetch all push subscriptions for this user
     const { data: subs, error: subErr } = await supabase
       .from('push_subscriptions')
@@ -62,7 +71,7 @@ serve(async (req) => {
     const webpush = (await import('npm:web-push@3.6.7')).default;
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 
-    const payload = JSON.stringify({ title, body: body || '', url: url || '/' });
+    const payload = JSON.stringify({ title, body: body || '', url: url || '/', badge: badgeCount });
     const expiredIds: string[] = [];
 
     const results = await Promise.allSettled(
