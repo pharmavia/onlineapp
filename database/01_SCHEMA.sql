@@ -695,3 +695,10 @@ BEGIN
     ALTER TABLE public.push_subscriptions ADD CONSTRAINT push_subscriptions_user_endpoint_key UNIQUE (user_id, endpoint);
   END IF;
 END $$;
+
+-- Cleanup: clear stale patient codes for any users whose subscription is not active.
+-- Safe to re-run. Fixes accounts where the Stripe webhook failed to clear the code.
+UPDATE public.profiles
+SET patient_code = NULL
+WHERE patient_code IS NOT NULL
+  AND subscription_status NOT IN ('active', 'cancelling');

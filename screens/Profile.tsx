@@ -369,6 +369,20 @@ const Profile: React.FC = () => {
                  <h4 className={`font-black text-xl leading-none ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>{settings.language === 'IT' ? 'Caregiver & Accesso' : 'Caregivers & Access'}</h4>
                  <p className="text-[10px] font-black uppercase text-emerald-500 tracking-widest mt-1">{settings.language === 'IT' ? 'Gestione Network Assistenza' : 'Manage Assistance Network'}</p>
               </div>
+              {/* When subscription is active/cancelling, show a direct Gestisci button */}
+              {hasActiveSub && (
+                <button
+                  onClick={() => setShowSubscriptionModal(true)}
+                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border text-[9px] font-black uppercase tracking-wider transition-all active:scale-95 ${
+                    currentUser?.subscriptionStatus === 'cancelling'
+                      ? 'border-amber-500/30 text-amber-500 bg-amber-500/5'
+                      : settings.isDarkMode ? 'border-emerald-500/20 text-emerald-500 bg-emerald-500/5' : 'border-emerald-200 text-emerald-600 bg-emerald-50'
+                  }`}
+                >
+                  <BadgeCheck size={12} />
+                  <span>Gestisci</span>
+                </button>
+              )}
            </div>
 
            {!hasActiveSub ? (
@@ -390,6 +404,9 @@ const Profile: React.FC = () => {
                        if (!error && (data?.activated || data?.already_active)) {
                          await usePharmaviaStore.getState().fetchInitialData(true);
                          setToast('Abbonamento verificato e attivato! Controlla il tuo codice PV.', 'success');
+                       } else if (!error && data?.deactivated) {
+                         await usePharmaviaStore.getState().fetchInitialData(true);
+                         setToast('Nessun abbonamento attivo in Stripe. Abbonamento disattivato.', 'info');
                        } else {
                          setToast('Nessun abbonamento attivo trovato in Stripe. Completa prima il pagamento.', 'error');
                        }

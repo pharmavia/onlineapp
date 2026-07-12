@@ -148,11 +148,21 @@ serve(async (req) => {
       // ── Subscription cancelled ─────────────────────────────────
       case 'customer.subscription.deleted': {
         const sub = event.data.object as Stripe.Subscription;
-        const { data: p } = await supabase
+        // Look up by subscription ID first; fall back to customer ID so we can
+        // always find the user even if stripe_subscription_id was cleared in DB.
+        let { data: p } = await supabase
           .from('profiles')
           .select('id')
           .eq('stripe_subscription_id', sub.id)
           .maybeSingle();
+        if (!p) {
+          const { data: p2 } = await supabase
+            .from('profiles')
+            .select('id')
+            .eq('stripe_customer_id', sub.customer as string)
+            .maybeSingle();
+          p = p2;
+        }
         userId = p?.id ?? null;
 
         if (userId) {

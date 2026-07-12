@@ -87,6 +87,26 @@ serve(async (req) => {
     });
 
     if (subscriptions.data.length === 0) {
+      // No active subscription in Stripe — if the DB still thinks the user is
+      // active, correct it now and clear the patient code so the UI gates properly.
+      if (profile.subscription_status === 'active' || profile.subscription_status === 'cancelling') {
+        await supabase.from('profiles').update({
+          subscription_status: 'inactive',
+          stripe_subscription_id: null,
+          subscription_ends_at: null,
+          patient_code: null,
+        }).eq('id', user.id);
+        await supabase.from('user_notifications').insert({
+          user_id: user.id,
+          title: 'Abbonamento Terminato',
+          message: 'Nessun abbonamento attivo trovato. Il tuo Caregiver Link è stato disattivato.',
+          type: 'system',
+          read: false,
+        }).catch(() => {});
+        return new Response(JSON.stringify({ deactivated: true }), {
+          headers: { ...CORS, 'Content-Type': 'application/json' }
+        });
+      }
       return new Response(JSON.stringify({ error: 'No active subscription found in Stripe.' }), {
         status: 404, headers: CORS
       });

@@ -546,7 +546,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             subscriptionStatus: (p.subscription_status || 'inactive') as any,
             subscriptionEndsAt: p.subscription_ends_at || undefined,
             stripeSubscriptionId: p.stripe_subscription_id || undefined,
-            patientCode: p.patient_code, streak: p.streak, pharmacyId: p.pharmacy_id, 
+            // Only expose the patient code when the subscription is genuinely active.
+            // Guards against stale DB values when the webhook failed to clear the code.
+            patientCode: (p.subscription_status === 'active' || p.subscription_status === 'cancelling')
+              ? p.patient_code : undefined,
+            streak: p.streak, pharmacyId: p.pharmacy_id,
             phone: p.phone, taxCode: p.tax_code, avatarUrl: p.avatar_url,
             showIntro: p.show_intro ?? true,
             loyaltyCardNumber: p.loyalty_card_number,
@@ -947,7 +951,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             subscriptionStatus: (finalProfile.subscription_status || 'inactive') as any,
             subscriptionEndsAt: finalProfile.subscription_ends_at || undefined,
             stripeSubscriptionId: finalProfile.stripe_subscription_id || undefined,
-            patientCode: finalProfile.patient_code,
+            // Same guard as fetchInitialData: never expose a stale code
+            patientCode: (finalProfile.subscription_status === 'active' || finalProfile.subscription_status === 'cancelling')
+              ? finalProfile.patient_code : undefined,
             pharmacyId: finalProfile.pharmacy_id, 
             phone: finalProfile.phone, 
             taxCode: finalProfile.tax_code, 
