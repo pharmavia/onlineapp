@@ -145,10 +145,13 @@ const Terapia: React.FC<TerapiaProps> = ({ onAddClick }) => {
   };
 
   const initiateRefill = (medicationId: string) => {
-    if (myPharmacyData?.supportsDelivery) {
+    // Show the fulfillment sheet (Ritiro / Consegna) for all hub patients.
+    // Previously gated on myPharmacyData?.supportsDelivery but that prevented
+    // caregivers from seeing the delivery option if the pharmacy flag wasn't set.
+    if (isLicensed) {
       setPendingRefillMedId(medicationId);
       setChosenFulfillment('PICKUP');
-      // Pre-fill delivery address from patient profile
+      // Pre-fill delivery address from patient profile (falls back to caregiver's own)
       setDeliveryAddr(patientProfile?.deliveryAddress || currentUser?.deliveryAddress || '');
       setShowFulfillmentSheet(true);
     } else {

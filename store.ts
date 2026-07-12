@@ -1480,18 +1480,21 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           console.error("Update Refill Status Error:", error);
           return;
         }
-        // When a refill is picked up or delivered, reset stock to a full package
+        // When a refill is picked up or delivered, ADD one full package to the
+        // current remaining stock. The patient still has whatever is left from
+        // their old package PLUS the new package they just picked up/received.
         if (status === 'PICKED_UP' || status === 'DELIVERED') {
           const refill = get().refillRequests.find(r => r.id === id);
           if (refill?.medicationId) {
             const med = get().medications.find(m => m.id === refill.medicationId);
             if (med && med.totalDoses > 0) {
+              const newRemaining = med.remainingDoses + med.totalDoses;
               await supabase.from('medications')
-                .update({ remaining_doses: med.totalDoses })
+                .update({ remaining_doses: newRemaining })
                 .eq('id', refill.medicationId);
               set(state => ({
                 medications: state.medications.map(m =>
-                  m.id === refill.medicationId ? { ...m, remainingDoses: med.totalDoses } : m
+                  m.id === refill.medicationId ? { ...m, remainingDoses: newRemaining } : m
                 )
               }));
             }
@@ -1703,8 +1706,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
              const med = get().medications.find(m => m.id === currentDose.medicationId);
              if (med && med.totalDoses > 0) {
                const doseUnits = parseFloat(currentDose.dosage) || 1;
-               const restored = Math.min(med.totalDoses, med.remainingDoses + doseUnits);
-               await supabase.from('medications').update({ remaining_doses: restored }).eq('id', med.id);
+               // Add back the dose units — no cap at totalDoses because stock
+               // can legitimately exceed one package after a refill.
+               const restored = med.remainingDoses + doseUnits;
+               supabase.from('medications').update({ remaining_doses: restored }).eq('id', med.id).then(() => {}).catch(() => {});
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: restored } : m)
                }));
