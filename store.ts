@@ -1604,20 +1604,28 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
         const { error } = await supabase.from('doses').update(updates).eq('id', doseId);
         if (!error) {
-           // Auto-decrement remaining_doses when a dose is taken
+           // Auto-decrement remaining_doses when a dose is taken.
+           // The DB trigger (trg_update_stock_on_dose) handles the authoritative
+           // server-side update via SECURITY DEFINER — it works regardless of RLS
+           // and regardless of who confirms the dose (patient or caregiver).
+           // The client-side update here is for optimistic UI only.
            if (status === DoseStatus.TAKEN) {
              const med = get().medications.find(m => m.id === currentDose.medicationId);
              if (med && med.totalDoses > 0 && med.remainingDoses > 0) {
                const doseUnits = parseFloat(currentDose.dosage) || 1;
                const newRemaining = Math.max(0, med.remainingDoses - doseUnits);
-               // MUST await — if fire-and-forget, fetchInitialData races and
-               // overwrites local state with the old DB value on re-open.
-               await supabase.from('medications')
-                 .update({ remaining_doses: newRemaining })
-                 .eq('id', med.id);
+               // Optimistic local state update (immediate UI feedback)
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: newRemaining } : m)
                }));
+               // Also try direct DB update (works when RLS permits; no-op if blocked
+               // because the trigger already handles it server-side).
+               supabase.from('medications')
+                 .update({ remaining_doses: newRemaining })
+                 .eq('id', med.id)
+                 .then(({ error }) => {
+                   if (error) console.warn('[stock] client update blocked (trigger will handle):', error.code);
+                 });
                // Low-stock / out-of-stock notification — persisted to DB and sent
                // as a push so it appears in the notification center and on other
                // devices (caregivers). Only fires when the threshold is first crossed.
@@ -1674,15 +1682,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                },
              }).catch(() => {});
            }
+           // Wait briefly so the DB trigger (trg_update_stock_on_dose) has time
+           // to commit remaining_doses before fetchInitialData re-reads from DB.
+           await new Promise(r => setTimeout(r, 300));
            await get().fetchInitialData(true);
         } else {
-           // Revert optimistic update on error
-           set(state => ({ doses: state.doses.map(d => d.id === doseId ? { ...d, status: currentDose.status } : d) }));
-           console.error("Dose confirmation failed:", error);
-           throw error;
-        }
-      },
-      undoDoseStatus: async (doseId) => {
         const currentDose = get().doses.find(d => d.id === doseId);
         // Optimistic update
         set(state => ({
@@ -1702,14 +1706,15 @@ export const usePharmaviaStore = create<PharmaviaState>()(
              const med = get().medications.find(m => m.id === currentDose.medicationId);
              if (med && med.totalDoses > 0) {
                const doseUnits = parseFloat(currentDose.dosage) || 1;
-               // Add back the dose units — no cap at totalDoses because stock
                const restored = med.remainingDoses + doseUnits;
-               await supabase.from('medications').update({ remaining_doses: restored }).eq('id', med.id);
                set(state => ({
                  medications: state.medications.map(m => m.id === med.id ? { ...m, remainingDoses: restored } : m)
                }));
+               supabase.from('medications').update({ remaining_doses: restored }).eq('id', med.id)
+                 .then(({ error }) => { if (error) console.warn('[stock-undo] blocked:', error.code); });
              }
            }
+           await new Promise(r => setTimeout(r, 300));
            await get().fetchInitialData(true);
         } else {
            // Revert

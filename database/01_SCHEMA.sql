@@ -326,6 +326,48 @@ BEGIN
 END; $$;
 
 -- ================================================================
+-- DOSE STOCK TRIGGER
+-- When a dose status changes to TAKEN, automatically decrement the
+-- medication's remaining_doses. When undone (back to SCHEDULED),
+-- add the units back. SECURITY DEFINER bypasses RLS so this works
+-- whether the dose is confirmed by the patient or a caregiver.
+-- ================================================================
+CREATE OR REPLACE FUNCTION public.update_stock_on_dose_status()
+RETURNS TRIGGER AS $$
+DECLARE
+  dose_units NUMERIC;
+BEGIN
+  -- Parse numeric value from dosage string e.g. "1.5 compressa" → 1.5
+  dose_units := NULLIF(regexp_replace(NEW.dosage, '[^0-9,\.]', '', 'g'), '')::NUMERIC;
+  IF dose_units IS NULL OR dose_units <= 0 THEN dose_units := 1; END IF;
+  -- Handle Italian comma decimal e.g. "1,5" → 1.5
+  dose_units := replace(dose_units::text, ',', '.')::NUMERIC;
+
+  -- Dose taken: decrement stock
+  IF NEW.status = 'TAKEN' AND (OLD.status IS NULL OR OLD.status != 'TAKEN') THEN
+    UPDATE public.medications
+    SET remaining_doses = GREATEST(0, remaining_doses - dose_units)
+    WHERE id = NEW.medication_id AND total_doses > 0 AND remaining_doses > 0;
+  END IF;
+
+  -- Dose undone (back to SCHEDULED): restore stock
+  IF NEW.status = 'SCHEDULED' AND OLD.status = 'TAKEN' THEN
+    UPDATE public.medications
+    SET remaining_doses = remaining_doses + dose_units
+    WHERE id = NEW.medication_id AND total_doses > 0;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_update_stock_on_dose ON public.doses;
+CREATE TRIGGER trg_update_stock_on_dose
+  AFTER UPDATE ON public.doses
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_stock_on_dose_status();
+
+-- ================================================================
 -- REFILL STOCK TRIGGER
 -- When a refill_request status changes to PICKED_UP or DELIVERED,
 -- automatically add one full package (total_doses) to the medication's
