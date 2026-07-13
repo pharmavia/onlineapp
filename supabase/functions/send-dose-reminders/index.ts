@@ -202,23 +202,42 @@ serve(async (req) => {
       if (expiredIds.length) await (supabase as any).from('push_subscriptions').delete().in('id', expiredIds);
     }
 
-    // ── Upcoming dose reminders ───────────────────────────────────────────────
-    // TOLERANCE = 1 min so "exact time" and "X min before" fire precisely.
-    // With a 1-minute cron (08_NOTIFICATION_CLEANUP.sql), ±1 min is always enough.
-    const TOLERANCE = 1;
-    const broadStartMins = minutesFromMidnight - TOLERANCE;
-    const broadEndMins   = minutesFromMidnight + 60 + TOLERANCE;
-    const candidateFilters: Parameters<typeof queryDoses>[1] = { date };
-    if (broadStartMins >= 0)  candidateFilters.timeGte = minutesToTimeStr(broadStartMins);
-    if (broadEndMins < 1440)  candidateFilters.timeLte = minutesToTimeStr(broadEndMins);
+    // ── 1. Advance reminders (optional, user-selected: 5/10/15/30/60 min before) ──
+    // Fires at dose.time - reminder_minutes_before, ±1 min tolerance.
+    // Tracked by advance_reminder_sent so it never fires more than once.
+    const ADVANCE_TOLERANCE = 1;
+    const advStart = minutesToTimeStr(Math.max(0,    minutesFromMidnight - ADVANCE_TOLERANCE));
+    const advEnd   = minutesToTimeStr(Math.min(1439, minutesFromMidnight + 60 + ADVANCE_TOLERANCE));
 
-    const candidates = await queryDoses(supabase, candidateFilters);
-    const upcoming   = candidates.filter((d: any) => {
-      const offset     = d.reminder_minutes_before ?? 0;
-      const notifyMins = ((timeToMins(d.time) - offset) + 1440) % 1440;
-      const diff       = notifyMins - minutesFromMidnight;
-      return diff >= -TOLERANCE && diff <= TOLERANCE;
-    });
+    let advanceUpcoming: any[] = [];
+    {
+      const { data: advRaw, error: advErr } = await (supabase as any)
+        .from('doses')
+        .select('id, patient_id, medication_name, dosage, time, date, reminder_minutes_before, notify_user_id')
+        .eq('status', 'SCHEDULED')
+        .eq('date', date)
+        .eq('advance_reminder_sent', false)
+        .gt('reminder_minutes_before', 0)
+        .gte('time', advStart)
+        .lte('time', advEnd);
+      // advErr.code === '42703' means column not yet added — silently skip
+      if (!advErr) {
+        const candidates = (advRaw ?? []).map((d: any) => ({ ...d, notify_user_id: d.notify_user_id ?? d.patient_id }));
+        advanceUpcoming = candidates.filter((d: any) => {
+          const offset     = d.reminder_minutes_before ?? 0;
+          const notifyMins = ((timeToMins(d.time) - offset) + 1440) % 1440;
+          const diff       = notifyMins - minutesFromMidnight;
+          return diff >= -ADVANCE_TOLERANCE && diff <= ADVANCE_TOLERANCE;
+        });
+      }
+    }
+
+    // ── 2. Exact-time reminders (mandatory for every scheduled dose) ─────────
+    // Fires at precisely dose.time (the cron runs every minute so the exact
+    // minute is always caught). Tracked by the existing reminder_sent flag.
+    const exactTimeStr = minutesToTimeStr(minutesFromMidnight);
+    const exactCandidates = await queryDoses(supabase, { date, timeGte: exactTimeStr, timeLte: exactTimeStr });
+    const exactUpcoming   = exactCandidates.filter((d: any) => d.time === exactTimeStr);
 
     // ── 2-hour missed doses (mark MISSED + notify patient + caregivers) ───────
     const missedToday     = minutesFromMidnight >= 120
@@ -251,13 +270,20 @@ serve(async (req) => {
     let remindersSent = 0;
     let caregiverAlertsSent = 0;
 
-    // Send dose reminders to notify_user_id (patient OR caregiver who added med)
-    for (const dose of upcoming) {
+    // Send advance reminders (optional early alert)
+    for (const dose of advanceUpcoming) {
       const offset       = dose.reminder_minutes_before ?? 0;
       const notifyTarget = dose.notify_user_id ?? dose.patient_id;
-      const body = offset > 0
-        ? `Tra ${offset === 60 ? '1 ora' : `${offset} min`}: ${dose.medication_name} (${dose.dosage})`
-        : `È il momento di prendere ${dose.medication_name} (${dose.dosage})`;
+      const body = `Tra ${offset === 60 ? '1 ora' : `${offset} min`}: ${dose.medication_name} (${dose.dosage})`;
+      await notifyUser(notifyTarget, '💊 Promemoria Farmaco', body, body);
+      await patchDose(supabase, dose.id, { advance_reminder_sent: true });
+      remindersSent++;
+    }
+
+    // Send exact-time reminders (mandatory — always fires at the dose time)
+    for (const dose of exactUpcoming) {
+      const notifyTarget = dose.notify_user_id ?? dose.patient_id;
+      const body = `È il momento di prendere ${dose.medication_name} (${dose.dosage})`;
       await notifyUser(notifyTarget, '💊 Promemoria Farmaco', body, body);
       await patchDose(supabase, dose.id, { reminder_sent: true });
       remindersSent++;
@@ -311,7 +337,7 @@ serve(async (req) => {
 
     return new Response(JSON.stringify({
       success: true, remindersSent, caregiverAlertsSent,
-      upcoming: upcoming.length, missed: allMissed.length,
+      upcoming: advanceUpcoming.length + exactUpcoming.length, missed: allMissed.length,
       checkedAt: new Date().toISOString(), italyTime: nowStr, italyDate: date,
     }), { headers: { ...CORS, 'Content-Type': 'application/json' } });
   } catch (err) {

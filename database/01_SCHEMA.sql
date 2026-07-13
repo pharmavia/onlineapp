@@ -70,9 +70,11 @@ CREATE TABLE IF NOT EXISTS public.doses (
   status                  TEXT NOT NULL DEFAULT 'SCHEDULED',
   taken_by                UUID,
   taken_at                BIGINT,
-  -- Deduplication: set true once the cron has sent the reminder for this dose
+  -- Set true once the exact-time notification has been sent for this dose
   reminder_sent           BOOLEAN NOT NULL DEFAULT false,
-  -- Snapshot of the reminder lead-time at dose-generation time
+  -- Set true once the optional advance-reminder notification has been sent
+  advance_reminder_sent   BOOLEAN NOT NULL DEFAULT false,
+  -- Snapshot of the reminder lead-time at dose-generation time (0 = no advance reminder)
   reminder_minutes_before INT     NOT NULL DEFAULT 0,
   -- Who receives the dose reminder push (always the patient)
   notify_user_id          UUID    REFERENCES public.profiles(id),
@@ -236,6 +238,18 @@ CREATE INDEX IF NOT EXISTS idx_doses_patient_id              ON public.doses(pat
 CREATE INDEX IF NOT EXISTS idx_doses_medication_id           ON public.doses(medication_id);
 CREATE INDEX IF NOT EXISTS idx_doses_date                    ON public.doses(date);
 CREATE INDEX IF NOT EXISTS idx_doses_reminder_pending        ON public.doses(date, time, patient_id) WHERE status = 'SCHEDULED' AND reminder_sent = false;
+CREATE INDEX IF NOT EXISTS idx_doses_advance_reminder_pending ON public.doses(date, time, patient_id) WHERE status = 'SCHEDULED' AND advance_reminder_sent = false AND reminder_minutes_before > 0;
+-- Migration for existing installations: add advance_reminder_sent if not present
+ALTER TABLE public.doses ADD COLUMN IF NOT EXISTS advance_reminder_sent BOOLEAN NOT NULL DEFAULT false;
+-- For doses that had their advance reminder sent under the old single-flag scheme,
+-- reset reminder_sent so they still receive the new mandatory exact-time notification,
+-- and mark advance_reminder_sent so the advance push doesn't fire again.
+UPDATE public.doses
+  SET reminder_sent = false, advance_reminder_sent = true
+  WHERE status = 'SCHEDULED'
+    AND reminder_minutes_before > 0
+    AND reminder_sent = true
+    AND date >= to_char(CURRENT_DATE, 'YYYY-MM-DD');
 CREATE INDEX IF NOT EXISTS idx_doses_notify_user             ON public.doses(notify_user_id) WHERE status = 'SCHEDULED';
 CREATE INDEX IF NOT EXISTS idx_vitals_patient_id             ON public.vitals(patient_id);
 CREATE INDEX IF NOT EXISTS idx_connections_caregiver_id      ON public.connections(caregiver_id);

@@ -314,13 +314,14 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
             <div className="space-y-2">
               <label className="text-[9px] font-black uppercase tracking-widest text-emerald-500/60 px-1">Promemoria Anticipato</label>
               <div className="flex flex-wrap gap-2">
-                {([0,5,10,15,30,60] as const).map(mins => (
+                {([5,10,15,30,60] as const).map(mins => (
                   <button
                     key={mins}
                     type="button"
                     onClick={() => {
-                      setReminderMinutesBefore(mins);
-                      setFormData(p => ({ ...p, reminderMinutesBefore: mins }));
+                      const next = reminderMinutesBefore === mins ? 0 : mins;
+                      setReminderMinutesBefore(next);
+                      setFormData(p => ({ ...p, reminderMinutesBefore: next }));
                     }}
                     className={`px-4 py-2 rounded-xl text-[11px] font-black transition-all border ${
                       reminderMinutesBefore === mins
@@ -328,14 +329,14 @@ const AddMedication: React.FC<AddMedicationProps> = ({ onClose, editMedicationId
                         : settings.isDarkMode ? 'bg-[#02140d] text-emerald-500/60 border-[#082b1d]' : 'bg-white text-slate-500 border-slate-200'
                     }`}
                   >
-                    {mins === 0 ? 'Orario Esatto' : mins === 60 ? '1 ora prima' : `${mins} min prima`}
+                    {mins === 60 ? '1 ora prima' : `${mins} min prima`}
                   </button>
                 ))}
               </div>
               <p className={`text-[10px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
                 {reminderMinutesBefore === 0
-                  ? "Notifica all'orario esatto della dose"
-                  : `Notifica ${reminderMinutesBefore === 60 ? '1 ora' : `${reminderMinutesBefore} minuti`} prima dell'orario`}
+                  ? "Nessun promemoria anticipato — riceverai solo la notifica all'orario esatto"
+                  : `Promemoria anticipato ${reminderMinutesBefore === 60 ? '1 ora' : `${reminderMinutesBefore} minuti`} prima, più la notifica all'orario esatto`}
               </p>
             </div>
 
