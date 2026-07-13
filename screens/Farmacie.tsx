@@ -132,10 +132,13 @@ const Farmacie: React.FC = () => {
     }, 400);
 
     return () => { 
-      clearTimeout(timer); 
-      if (mapRef.current && viewMode !== 'map') {
-        mapRef.current.remove();
+      clearTimeout(timer);
+      // Always clean up the map instance — the closure captures viewMode at
+      // effect-creation time so checking viewMode here is unreliable.
+      if (mapRef.current) {
+        try { mapRef.current.remove(); } catch (_) {}
         mapRef.current = null;
+        markersLayerRef.current = null;
         setIsMapReady(false);
       }
     };
@@ -359,7 +362,20 @@ const Farmacie: React.FC = () => {
       ) : (
         <div className={`relative h-[550px] rounded-[3rem] overflow-hidden border-4 mx-1 ${settings.isDarkMode ? 'border-emerald-900/20 shadow-2xl shadow-emerald-500/5' : 'border-white shadow-2xl'}`}>
            <div id="map-farmacie" className="h-full w-full" />
-           <button onClick={() => { if(navigator.geolocation) navigator.geolocation.getCurrentPosition(pos => mapRef.current?.flyTo([pos.coords.latitude, pos.coords.longitude], 14)) }} className="absolute bottom-8 right-8 z-[1000] p-5 bg-emerald-500 text-white rounded-2xl shadow-2xl active:scale-90 transition-all hover:bg-emerald-600">
+           <button
+             onClick={() => {
+               if (!navigator.geolocation) { setToast('GPS non disponibile su questo dispositivo', 'error'); return; }
+               navigator.geolocation.getCurrentPosition(
+                 pos => {
+                   const { latitude: lat, longitude: lng } = pos.coords;
+                   setUserCoords({ lat, lng });
+                   mapRef.current?.flyTo([lat, lng], 15);
+                 },
+                 () => setToast('Posizione non disponibile — controlla i permessi GPS', 'error')
+               );
+             }}
+             className="absolute bottom-8 right-8 z-[1000] p-5 bg-emerald-500 text-white rounded-2xl shadow-2xl active:scale-90 transition-all hover:bg-emerald-600"
+           >
              <LocateFixed size={24} strokeWidth={2.5} />
            </button>
         </div>

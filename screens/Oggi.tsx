@@ -178,11 +178,12 @@ const Oggi: React.FC<OggiProps> = ({ onAddClick, onNavigateToTerapia, onNavigate
   }, [nextDose, now, todayStr]);
 
   const handleUndo = async (did: string) => {
-    if (updatingDoseId) return;
     if (isCaregiver && !caregiverPermissions?.confirm) {
        setToast("Non hai il permesso di annullare le dosi", "error");
        return;
     }
+    // Prevent double-undo on the same dose
+    if (updatingDoseId === did) return;
     // Remove from the optimistic taken-set FIRST so the UI updates immediately
     // when undoDoseStatus's synchronous optimistic store update fires in the
     // same render batch — no waiting for fetchInitialData to complete.

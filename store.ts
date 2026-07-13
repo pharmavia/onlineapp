@@ -1735,7 +1735,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         // re-send missed-dose alerts after an undo.
         const doseDT = currentDose ? new Date(currentDose.date + 'T' + currentDose.time + ':00') : null;
         if (doseDT && doseDT > new Date()) {
-          supabase.from('doses').update({ reminder_sent: false, caregiver_notified: false }).eq('id', doseId).catch(() => {});
+          supabase.from('doses').update({ reminder_sent: false, advance_reminder_sent: false, caregiver_notified: false }).eq('id', doseId).catch(() => {});
         }
         if (!error) {
            // Restore units when a TAKEN dose is un-confirmed

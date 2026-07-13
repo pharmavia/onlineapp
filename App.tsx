@@ -731,8 +731,6 @@ const App: React.FC = () => {
         <main
           className="flex-1 overflow-y-auto no-scrollbar px-4 pt-6"
           style={{ paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 7rem), 7rem)' }}
-          onTouchStart={handleTabSwipeStart}
-          onTouchEnd={handleTabSwipeEnd}
         >
           {/* key=activeTab forces a remount on tab change so the animation class re-fires */}
           <div
@@ -749,7 +747,12 @@ const App: React.FC = () => {
         
         {!isAddingMed && currentUser?.id && (
           <Suspense fallback={<div className="h-20 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800" />}>
-            <BottomNav activeTab={activeTab} setActiveTab={(t) => { setSwipeDirection(null); setActiveTab(t); if(t !== 'oggi') setActivePatient(null); }} />
+            <BottomNav
+              activeTab={activeTab}
+              setActiveTab={(t) => { setSwipeDirection(null); setActiveTab(t); if(t !== 'oggi') setActivePatient(null); }}
+              onTouchStart={handleTabSwipeStart}
+              onTouchEnd={handleTabSwipeEnd}
+            />
           </Suspense>
         )}
         {showIntro && currentUser?.id && (
