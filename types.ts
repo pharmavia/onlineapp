@@ -19,6 +19,7 @@ export interface UserProfile {
   showIntro?: boolean;
   loyaltyCardNumber?: string;
   deliveryAddress?: string;
+  notifyHubPosts?: boolean;
 }
 
 export enum UserRole {
@@ -151,6 +152,7 @@ export interface PharmacyOffer {
   timestamp: number;
   isPrivate: boolean; // True if only for licensed hub patients
   imageFit?: 'cover' | 'contain'; // How the image is displayed: crop (cover) or show full (contain)
+  imageCropY?: number; // 0-100, vertical crop position when imageFit = 'cover' (default 50 = center)
 }
 
 export interface RefillRequest {

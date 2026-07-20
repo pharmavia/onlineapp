@@ -130,9 +130,9 @@ interface PharmaviaState {
   unlinkPharmacy: () => Promise<{ success: boolean; error?: string }>;
   immediateDisconnect: () => Promise<{ success: boolean; error?: string }>;
   updateHubPatient: (userId: string, updates: { phone?: string; loyaltyCardNumber?: string }) => Promise<{ success: boolean; error?: string }>;
-  updateMyProfile: (updates: { phone?: string; deliveryAddress?: string; name?: string }) => Promise<{ success: boolean; error?: string }>;
+  updateMyProfile: (updates: { phone?: string; deliveryAddress?: string; name?: string; notifyHubPosts?: boolean }) => Promise<{ success: boolean; error?: string }>;
 
-  addOffer: (pharmacyId: string, title: string, desc: string, isPrivate: boolean, link?: string, imageUrl?: string, imageFit?: string) => Promise<void>;
+  addOffer: (pharmacyId: string, title: string, desc: string, isPrivate: boolean, link?: string, imageUrl?: string, imageFit?: string, imageCropY?: number) => Promise<void>;
   updateOffer: (id: string, updates: Partial<PharmacyOffer>) => Promise<void>;
   deleteOffer: (id: string) => Promise<void>;
 
@@ -557,6 +557,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             showIntro: p.show_intro ?? true,
             loyaltyCardNumber: p.loyalty_card_number,
             deliveryAddress: p.delivery_address || undefined,
+            notifyHubPosts: p.notify_hub_posts ?? true,
           })) || [];
 
           set({
@@ -627,7 +628,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             offers: (offs.data || []).map(o => ({
               id: o.id, pharmacyId: o.pharmacy_id, title: o.title, description: o.description,
               imageUrl: o.image_url, externalLink: o.external_link, timestamp: o.timestamp,
-              isPrivate: o.is_private, imageFit: (o.image_fit || 'cover') as 'cover' | 'contain'
+              isPrivate: o.is_private, imageFit: (o.image_fit || 'cover') as 'cover' | 'contain',
+              imageCropY: o.image_crop_y ?? 50
             })),
             isInitialDataLoading: false,
             supabaseOffline: false
@@ -961,7 +963,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             taxCode: finalProfile.tax_code, 
             avatarUrl: finalProfile.avatar_url,
             showIntro: finalProfile.show_intro ?? true,
-            loyaltyCardNumber: finalProfile.loyalty_card_number
+            loyaltyCardNumber: finalProfile.loyalty_card_number,
+            notifyHubPosts: finalProfile.notify_hub_posts ?? true
           };
 
           set({ onboarded: true, currentUser: userObj, showIntro: userObj.showIntro });
@@ -1997,19 +2000,39 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           set({ isInitialDataLoading: false });
         }
       },
-      addOffer: async (pharmacyId, title, desc, isPrivate, link, imageUrl, imageFit) => {
+      addOffer: async (pharmacyId, title, desc, isPrivate, link, imageUrl, imageFit, imageCropY) => {
         const { error } = await supabase.from('offers').insert({ 
-          pharmacy_id: pharmacyId, title, description: desc, is_private: isPrivate, external_link: link, image_url: imageUrl, timestamp: Date.now(), image_fit: imageFit || 'cover'
+          pharmacy_id: pharmacyId, title, description: desc, is_private: isPrivate, external_link: link, image_url: imageUrl, timestamp: Date.now(), image_fit: imageFit || 'cover', image_crop_y: imageCropY ?? 50
         });
         if (error) {
           console.error("Add offer error:", error);
           throw new Error(error.message || "Errore aggiunta offerta");
         }
+        // Notify hub patients who opted in
+        const pharmacy = get().pharmacies.find(p => p.id === pharmacyId);
+        const pharmacyName = pharmacy?.name || 'Il tuo Hub';
+        const connectedPatients = get().registeredUsers.filter(u =>
+          u.pharmacyId === pharmacyId && u.notifyHubPosts !== false
+        );
+        for (const patient of connectedPatients) {
+          supabase.functions.invoke('send-push', {
+            body: {
+              userId: patient.id,
+              title: `📢 ${pharmacyName}`,
+              body: title,
+              notification: {
+                title: `Novità da ${pharmacyName}`,
+                message: title + (desc ? ': ' + desc.substring(0, 80) : ''),
+                type: 'system',
+              },
+            }
+          }).catch(() => {});
+        }
         await get().fetchInitialData();
       },
       updateOffer: async (id, updates) => {
         const { error } = await supabase.from('offers').update({ 
-          title: updates.title, description: updates.description, is_private: updates.isPrivate, external_link: updates.externalLink, image_url: updates.imageUrl, image_fit: updates.imageFit
+          title: updates.title, description: updates.description, is_private: updates.isPrivate, external_link: updates.externalLink, image_url: updates.imageUrl, image_fit: updates.imageFit, image_crop_y: updates.imageCropY
         }).eq('id', id);
         if (error) {
           console.error("Update offer error:", error);
@@ -2272,6 +2295,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (updates.phone !== undefined) dbUpdates.phone = updates.phone || null;
         if (updates.deliveryAddress !== undefined) dbUpdates.delivery_address = updates.deliveryAddress || null;
         if (updates.name !== undefined) dbUpdates.name = updates.name || null;
+        if (updates.notifyHubPosts !== undefined) dbUpdates.notify_hub_posts = updates.notifyHubPosts;
 
         const { error } = await supabase.from('profiles').update(dbUpdates).eq('id', user.id);
         if (error) return { success: false, error: error.message };
@@ -2283,6 +2307,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             ...('phone' in updates ? { phone: updates.phone } : {}),
             ...('deliveryAddress' in updates ? { deliveryAddress: updates.deliveryAddress } : {}),
             ...('name' in updates ? { name: updates.name || state.currentUser.name } : {}),
+            ...('notifyHubPosts' in updates ? { notifyHubPosts: updates.notifyHubPosts } : {}),
           } : state.currentUser
         }));
 

@@ -64,7 +64,8 @@ const PharmacyDashboard: React.FC = () => {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
   
-  const [offerForm, setOfferForm] = useState({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover' as 'cover' | 'contain' });
+  const [offerForm, setOfferForm] = useState({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover' as 'cover' | 'contain', imageCropY: 50 });
+  const [confirmingDeleteOfferId, setConfirmingDeleteOfferId] = useState<string | null>(null);
   const [provisionForm, setProvisionForm] = useState({ email: '', name: '', phone: '', taxCode: '', loyaltyCardNumber: '' });
   const [settingsForm, setSettingsForm] = useState({ phone: '', website: '', openingHours: '' });
   const [isProvisioning, setIsProvisioning] = useState(false);
@@ -215,7 +216,8 @@ const PharmacyDashboard: React.FC = () => {
            isPrivate: offerForm.isPrivate,
            externalLink: offerForm.link,
            imageUrl: offerForm.imageUrl,
-           imageFit: offerForm.imageFit
+           imageFit: offerForm.imageFit,
+           imageCropY: offerForm.imageCropY
         });
       } else {
         await addOffer(
@@ -225,7 +227,8 @@ const PharmacyDashboard: React.FC = () => {
           offerForm.isPrivate, 
           offerForm.link, 
           offerForm.imageUrl,
-          offerForm.imageFit
+          offerForm.imageFit,
+          offerForm.imageCropY
         );
       }
       setShowOfferModal(false);
@@ -922,7 +925,7 @@ const PharmacyDashboard: React.FC = () => {
                       <p className="text-[11px] font-bold uppercase text-slate-400 tracking-wider mt-0.5">Gestione Post ed Offerte</p>
                    </div>
                    <button 
-                     onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover' }); setShowOfferModal(true); }} 
+                     onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover', imageCropY: 50 }); setShowOfferModal(true); }} 
                      className="px-4 md:px-6 py-3 md:py-3.5 bg-emerald-600 text-white rounded-xl font-bold text-[12px] md:text-[13px] uppercase tracking-wider shadow-lg shadow-emerald-600/20 flex items-center space-x-2 hover:bg-emerald-700 active:scale-95 transition-all"
                    >
                      <Plus size={18} strokeWidth={2.5} />
@@ -943,8 +946,8 @@ const PharmacyDashboard: React.FC = () => {
                             <div className="pt-2 flex items-center justify-between mt-auto">
                                <p className={`text-[10px] font-semibold ${settings.isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>{format(offer.timestamp, 'dd/MM/yyyy')}</p>
                                <div className="flex items-center space-x-2">
-                                 <button onClick={() => { setEditingOfferId(offer.id); setOfferForm({ title: offer.title, desc: offer.description, isPrivate: offer.isPrivate, link: offer.externalLink || '', imageUrl: offer.imageUrl || '', imageFit: (offer.imageFit || 'cover') as 'cover' | 'contain' }); setShowOfferModal(true); }} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-emerald-400' : 'bg-slate-50 text-slate-400 hover:text-emerald-600'}`}><Edit2 size={14}/></button>
-                                 <button onClick={() => deleteOffer(offer.id)} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-rose-400' : 'bg-slate-50 text-slate-400 hover:text-brand-warning'}`}><Trash2 size={14}/></button>
+                                 <button onClick={() => { setEditingOfferId(offer.id); setOfferForm({ title: offer.title, desc: offer.description, isPrivate: offer.isPrivate, link: offer.externalLink || '', imageUrl: offer.imageUrl || '', imageFit: (offer.imageFit || 'cover') as 'cover' | 'contain', imageCropY: offer.imageCropY ?? 50 }); setShowOfferModal(true); }} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-emerald-400' : 'bg-slate-50 text-slate-400 hover:text-emerald-600'}`}><Edit2 size={14}/></button>
+                                 <button onClick={() => setConfirmingDeleteOfferId(offer.id)} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-rose-400' : 'bg-slate-50 text-slate-400 hover:text-brand-warning'}`}><Trash2 size={14}/></button>
                                </div>
                             </div>
                          </div>
@@ -954,7 +957,7 @@ const PharmacyDashboard: React.FC = () => {
                      <div className={`col-span-full py-16 text-center rounded-2xl ${settings.isDarkMode ? 'bg-slate-900' : 'bg-white border border-slate-200'}`}>
                        <Send size={32} className="mx-auto mb-3 opacity-20" />
                        <p className="font-black uppercase text-[10px] opacity-20">Nessun post pubblicato</p>
-                       <button onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover' }); setShowOfferModal(true); }} className="mt-4 px-6 py-3 bg-emerald-600 text-white rounded-xl font-bold text-[12px] uppercase tracking-wider">Crea il primo post</button>
+                       <button onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover', imageCropY: 50 }); setShowOfferModal(true); }} className="mt-4 px-6 py-3 bg-emerald-600 text-white rounded-xl font-bold text-[12px] uppercase tracking-wider">Crea il primo post</button>
                      </div>
                    )}
                 </div>
@@ -1481,6 +1484,30 @@ const PharmacyDashboard: React.FC = () => {
                                 Intera (Contain)
                               </button>
                             </div>
+                            {offerForm.imageFit === 'cover' && (
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Posizione Ritaglio</label>
+                                  <span className="text-[10px] font-bold text-emerald-600">{offerForm.imageCropY === 0 ? 'Alto' : offerForm.imageCropY === 100 ? 'Basso' : offerForm.imageCropY === 50 ? 'Centro' : `${offerForm.imageCropY}%`}</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={5}
+                                  value={offerForm.imageCropY}
+                                  onChange={e => setOfferForm(prev => ({ ...prev, imageCropY: Number(e.target.value) }))}
+                                  className="w-full accent-emerald-500"
+                                />
+                                <div className="flex justify-between text-[9px] font-bold text-slate-300 uppercase">
+                                  <span>Alto</span><span>Centro</span><span>Basso</span>
+                                </div>
+                                {/* Live preview */}
+                                <div className="h-28 w-full rounded-xl overflow-hidden border border-slate-200">
+                                  <img src={offerForm.imageUrl} className="w-full h-full object-cover" style={{ objectPosition: `center ${offerForm.imageCropY}%` }} referrerPolicy="no-referrer" />
+                                </div>
+                              </div>
+                            )}
                           </div>
                         )}
                     </div>
@@ -1501,10 +1528,40 @@ const PharmacyDashboard: React.FC = () => {
                   onClick={handleSaveOffer}
                   className="w-full py-5 bg-emerald-600 text-white rounded-xl font-bold text-lg shadow-lg shadow-emerald-600/20 active:scale-95 disabled:opacity-30 flex items-center justify-center space-x-3 transition-all"
                  >
-                   {isOfferSaving ? <Loader2 size={24} className="animate-spin" /> : <span>Pubblica Community Post</span>}
+                   {isOfferSaving ? <Loader2 size={24} className="animate-spin" /> : <span>{editingOfferId ? 'Salva Modifiche' : 'Pubblica Community Post'}</span>}
                  </button>
               </div>
            </div>
+        </div>
+      )}
+
+      {confirmingDeleteOfferId && (
+        <div className="fixed inset-0 z-[200] bg-black/60 flex items-center justify-center p-6 backdrop-blur-sm">
+          <div className={`w-full max-w-sm rounded-2xl border p-8 space-y-6 animate-in zoom-in duration-200 ${settings.isDarkMode ? 'bg-slate-900 border-emerald-500/20' : 'bg-white border-slate-200'} shadow-2xl`}>
+            <div className="text-center space-y-3">
+              <div className="w-14 h-14 bg-red-100 rounded-2xl flex items-center justify-center mx-auto">
+                <Trash2 size={28} className="text-red-500" />
+              </div>
+              <h3 className={`text-xl font-black ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Elimina Post</h3>
+              <p className={`text-[12px] font-semibold leading-relaxed ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                Sei sicuro di voler eliminare questo post? L&apos;azione non può essere annullata.
+              </p>
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setConfirmingDeleteOfferId(null)}
+                className={`flex-1 py-3.5 rounded-xl font-bold text-[12px] uppercase tracking-wider border transition-all ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-500'}`}
+              >
+                Annulla
+              </button>
+              <button
+                onClick={async () => { await deleteOffer(confirmingDeleteOfferId); setConfirmingDeleteOfferId(null); }}
+                className="flex-1 py-3.5 bg-red-500 text-white rounded-xl font-bold text-[12px] uppercase tracking-wider shadow-md active:scale-95 transition-all"
+              >
+                Elimina
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

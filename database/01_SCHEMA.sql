@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   delivery_address        TEXT,
   consent_accepted_at     TIMESTAMPTZ,
   privacy_policy_version  TEXT DEFAULT '2026-06-28',
+  notify_hub_posts        BOOLEAN DEFAULT true,
   stripe_customer_id      TEXT UNIQUE,
   stripe_subscription_id  TEXT UNIQUE,
   subscription_ends_at    TIMESTAMPTZ,
@@ -163,6 +164,7 @@ CREATE TABLE IF NOT EXISTS public.offers (
   timestamp    BIGINT NOT NULL,
   is_private   BOOLEAN DEFAULT false,
   image_fit    TEXT DEFAULT 'cover',
+  image_crop_y INTEGER DEFAULT 50,
   created_at   TIMESTAMP DEFAULT now()
 );
 

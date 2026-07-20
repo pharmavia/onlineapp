@@ -199,32 +199,32 @@ const Bacheca: React.FC = () => {
       });
 
       const popupContent = `
-        <div style="font-family:sans-serif;min-width:240px;max-width:300px;padding:16px;line-height:1.5">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
-            <strong style="font-size:15px;color:#0f172a;line-height:1.2">${p.name}</strong>
-            ${isMyHub ? '<span style="background:#d1fae5;color:#059669;font-size:9px;font-weight:700;text-transform:uppercase;padding:2px 8px;border-radius:999px;white-space:nowrap">Il tuo Hub</span>' : ''}
+        <div style="font-family:sans-serif;min-width:260px;max-width:310px;padding:18px;line-height:1.6">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:12px">
+            <strong style="font-size:17px;color:#0f172a;line-height:1.2;font-weight:800">${p.name}</strong>
+            ${isMyHub ? '<span style="background:#d1fae5;color:#059669;font-size:10px;font-weight:800;text-transform:uppercase;padding:3px 10px;border-radius:999px;white-space:nowrap;flex-shrink:0">Il tuo Hub</span>' : ''}
           </div>
-          <p style="font-size:11px;color:#64748b;font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;display:flex;align-items:flex-start;gap:5px">
-            <svg style="flex-shrink:0;margin-top:1px" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          <p style="font-size:13px;color:#334155;font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin-bottom:12px;display:flex;align-items:flex-start;gap:6px">
+            <svg style="flex-shrink:0;margin-top:2px" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
             ${p.address}
           </p>
           ${formatHoursForPopup(p.openingHours) ? `
-          <div style="font-size:11px;color:#475569;border-top:1px solid #f1f5f9;padding-top:10px;margin-bottom:10px;display:flex;align-items:flex-start;gap:6px">
-            <svg style="flex-shrink:0;margin-top:2px" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <div style="line-height:1.6">${formatHoursForPopup(p.openingHours)}</div>
+          <div style="font-size:12px;color:#334155;border-top:1px solid #e2e8f0;padding-top:12px;margin-bottom:12px;display:flex;align-items:flex-start;gap:8px">
+            <svg style="flex-shrink:0;margin-top:2px" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <div style="line-height:1.7">${formatHoursForPopup(p.openingHours)}</div>
           </div>` : ''}
           ${p.phone ? `
-          <a href="tel:${p.phone}" style="font-size:11px;color:#10b981;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:6px;margin-bottom:6px">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <a href="tel:${p.phone}" style="font-size:13px;color:#059669;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:7px;margin-bottom:8px">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
             ${p.phone}
           </a>` : ''}
           ${p.website ? `
-          <a href="${p.website.startsWith('http') ? p.website : 'https://' + p.website}" target="_blank" style="font-size:11px;color:#10b981;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:6px;margin-bottom:10px">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <a href="${p.website.startsWith('http') ? p.website : 'https://' + p.website}" target="_blank" style="font-size:13px;color:#059669;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:7px;margin-bottom:12px">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
             ${p.website.replace(/^https?:\/\//, '')}
           </a>` : ''}
           <a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.address)}" target="_blank"
-            style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px;background:#10b981;color:#fff;border-radius:10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;text-decoration:none;margin-top:6px">
+            style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:12px;background:#10b981;color:#fff;border-radius:12px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;text-decoration:none;margin-top:6px">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M9 18l6-6-6-6"/></svg>
             Ottieni Indicazioni
           </a>
@@ -274,8 +274,10 @@ const Bacheca: React.FC = () => {
           return accessiblePrivatePharmacyIds.has(o.pharmacyId);
         }
 
-        const matchesSearch = o.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                             ph.name.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesSearch = !searchTerm ||
+          o.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
+          o.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          ph.name.toLowerCase().includes(searchTerm.toLowerCase());
         
         return matchesSearch;
       })
@@ -407,17 +409,16 @@ const Bacheca: React.FC = () => {
 
                 {offer.imageUrl && (
                   <div className={`w-full rounded-3xl overflow-hidden border-2 border-emerald-500/10 shadow-inner relative z-20 ${
-                    offer.imageFit === 'contain'
-                      ? (settings.isDarkMode ? 'bg-slate-800' : 'bg-slate-100')
-                      : 'h-56'
+                    offer.imageFit === 'contain' ? '' : 'h-56'
                   }`}>
                      <img
                        src={offer.imageUrl}
-                       className={`w-full ${
+                       className={`w-full block ${
                          offer.imageFit === 'contain'
-                           ? 'object-contain max-h-80'
+                           ? 'h-auto object-contain'
                            : 'h-full object-cover group-hover:scale-110 transition-transform duration-700'
                        }`}
+                       style={offer.imageFit !== 'contain' ? { objectPosition: `center ${offer.imageCropY ?? 50}%` } : undefined}
                        alt={offer.title}
                        referrerPolicy="no-referrer"
                      />

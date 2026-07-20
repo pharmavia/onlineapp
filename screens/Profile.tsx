@@ -673,6 +673,24 @@ const Profile: React.FC = () => {
             }
           }}
         />
+        {currentUser?.pharmacyId && (
+          <SettingRow
+            icon={Bell}
+            label={settings.language === 'IT' ? 'Notifiche Post Hub' : 'Hub Post Notifications'}
+            value={currentUser?.notifyHubPosts !== false}
+            isDarkMode={settings.isDarkMode}
+            onClick={async () => {
+              const current = currentUser?.notifyHubPosts !== false;
+              await updateMyProfile({ notifyHubPosts: !current });
+              setToast(
+                !current
+                  ? (settings.language === 'IT' ? 'Notifiche post hub attivate ✅' : 'Hub post notifications enabled ✅')
+                  : (settings.language === 'IT' ? 'Notifiche post hub disattivate' : 'Hub post notifications disabled'),
+                !current ? 'success' : 'info'
+              );
+            }}
+          />
+        )}
       </section>
 
       <section className={`rounded-2xl border overflow-hidden ${rowBg} shadow-xl`}>
