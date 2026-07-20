@@ -202,14 +202,14 @@ const Bacheca: React.FC = () => {
         <div style="font-family:sans-serif;min-width:260px;max-width:310px;padding:18px;line-height:1.6">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:12px">
             <strong style="font-size:17px;color:#0f172a;line-height:1.2;font-weight:800">${p.name}</strong>
-            ${isMyHub ? '<span style="background:#d1fae5;color:#059669;font-size:10px;font-weight:800;text-transform:uppercase;padding:3px 10px;border-radius:999px;white-space:nowrap;flex-shrink:0">Il tuo Hub</span>' : ''}
+            ${isMyHub ? '<span style="background:#059669;color:#fff;font-size:10px;font-weight:800;text-transform:uppercase;padding:3px 10px;border-radius:999px;white-space:nowrap;flex-shrink:0">Il tuo Hub</span>' : ''}
           </div>
           <p style="font-size:13px;color:#334155;font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin-bottom:12px;display:flex;align-items:flex-start;gap:6px">
             <svg style="flex-shrink:0;margin-top:2px" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
             ${p.address}
           </p>
           ${formatHoursForPopup(p.openingHours) ? `
-          <div style="font-size:12px;color:#334155;border-top:1px solid #e2e8f0;padding-top:12px;margin-bottom:12px;display:flex;align-items:flex-start;gap:8px">
+          <div style="font-size:12px;color:#059669;border-top:1px solid #e2e8f0;padding-top:12px;margin-bottom:12px;display:flex;align-items:flex-start;gap:8px">
             <svg style="flex-shrink:0;margin-top:2px" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             <div style="line-height:1.7">${formatHoursForPopup(p.openingHours)}</div>
           </div>` : ''}

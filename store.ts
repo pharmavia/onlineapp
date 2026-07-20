@@ -345,6 +345,32 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'refill_requests' }, () => get().fetchInitialData())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'medications' }, () => get().fetchInitialData())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacies' }, () => get().fetchInitialData())
+          // Real-time: offers — immediate state update so Bacheca refreshes without reload
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'offers' }, (payload) => {
+            const row = payload.new as any;
+            const newOffer: PharmacyOffer = {
+              id: row.id, pharmacyId: row.pharmacy_id, title: row.title, description: row.description,
+              imageUrl: row.image_url, externalLink: row.external_link, timestamp: row.timestamp,
+              isPrivate: row.is_private, imageFit: (row.image_fit || 'cover') as 'cover' | 'contain',
+              imageCropY: row.image_crop_y ?? 50
+            };
+            set(state => ({ offers: [newOffer, ...state.offers.filter(o => o.id !== newOffer.id)] }));
+          })
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'offers' }, (payload) => {
+            const row = payload.new as any;
+            set(state => ({
+              offers: state.offers.map(o => o.id !== row.id ? o : {
+                ...o, title: row.title, description: row.description,
+                imageUrl: row.image_url, externalLink: row.external_link,
+                isPrivate: row.is_private, imageFit: (row.image_fit || 'cover') as 'cover' | 'contain',
+                imageCropY: row.image_crop_y ?? 50
+              })
+            }));
+          })
+          .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'offers' }, (payload) => {
+            const deletedId = (payload.old as any)?.id;
+            if (deletedId) set(state => ({ offers: state.offers.filter(o => o.id !== deletedId) }));
+          })
           // Real-time: new notification inserted — add it to state immediately and show
           // an in-app toast so the user sees it without having to open the bell or
           // reload the app. The server-side filter ensures only this user's rows arrive.
@@ -2008,25 +2034,39 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           console.error("Add offer error:", error);
           throw new Error(error.message || "Errore aggiunta offerta");
         }
-        // Notify hub patients who opted in
+        // Notify only HUB_PATIENT users of this pharmacy who opted in (not admins)
         const pharmacy = get().pharmacies.find(p => p.id === pharmacyId);
         const pharmacyName = pharmacy?.name || 'Il tuo Hub';
-        const connectedPatients = get().registeredUsers.filter(u =>
-          u.pharmacyId === pharmacyId && u.notifyHubPosts !== false
+        const hubPatients = get().registeredUsers.filter(u =>
+          u.pharmacyId === pharmacyId &&
+          u.role === UserRole.HUB_PATIENT &&
+          u.notifyHubPosts !== false
         );
-        for (const patient of connectedPatients) {
-          supabase.functions.invoke('send-push', {
-            body: {
-              userId: patient.id,
-              title: `📢 ${pharmacyName}`,
-              body: title,
-              notification: {
-                title: `Novità da ${pharmacyName}`,
-                message: title + (desc ? ': ' + desc.substring(0, 80) : ''),
-                type: 'system',
-              },
-            }
-          }).catch(() => {});
+        const pushPayload = (userId: string) => ({
+          body: {
+            userId,
+            title: `\uD83D\uDCE2 ${pharmacyName}`,
+            body: title,
+            url: '/?tab=bacheca',
+            notification: {
+              title: `Novit\u00e0 da ${pharmacyName}`,
+              message: title + (desc ? ': ' + desc.substring(0, 80) : ''),
+              type: 'system',
+            },
+          }
+        });
+        for (const patient of hubPatients) {
+          supabase.functions.invoke('send-push', pushPayload(patient.id)).catch(() => {});
+        }
+        // Also notify caregivers connected to hub patients
+        const hubPatientIds = new Set(hubPatients.map(p => p.id));
+        const caregiverIds = new Set(
+          get().connections
+            .filter(c => hubPatientIds.has(c.patientId))
+            .map(c => c.caregiverId)
+        );
+        for (const cgId of caregiverIds) {
+          supabase.functions.invoke('send-push', pushPayload(cgId)).catch(() => {});
         }
         await get().fetchInitialData();
       },

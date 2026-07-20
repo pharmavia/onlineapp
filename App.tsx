@@ -230,12 +230,17 @@ const App: React.FC = () => {
     usePharmaviaStore.setState({ isInitialDataLoading: false });
   }, []);
 
-  // ── Stripe Checkout return handler ────────────────────────────────────────
-  // This runs at the App level (not Profile) so it fires on ANY tab after
-  // Stripe redirects back. It calls sync-subscription immediately, then
-  // polls fetchInitialData until subscription_status becomes 'active'.
+  // ── Stripe Checkout return handler + push notification deep-link handler ──
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+
+    // Handle push notification deep-links (e.g. /?tab=bacheca)
+    const tabParam = params.get('tab');
+    if (tabParam) {
+      window.history.replaceState({}, '', window.location.pathname);
+      setActiveTab(tabParam);
+    }
+
     const checkout = params.get('checkout');
     if (!checkout) return;
     // Strip the params from the URL immediately so a refresh doesn't re-trigger

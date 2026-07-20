@@ -185,14 +185,14 @@ const Farmacie: React.FC = () => {
         <div style="font-family:sans-serif;min-width:220px;max-width:280px;padding:16px;line-height:1.5">
           <div style="margin-bottom:10px">
             <strong style="font-size:15px;color:#0f172a;line-height:1.2;display:block">${p.name}</strong>
-            ${isHub ? '<span style="background:#d1fae5;color:#059669;font-size:9px;font-weight:700;text-transform:uppercase;padding:2px 8px;border-radius:999px;white-space:nowrap;display:inline-block;margin-top:4px">Il tuo Hub</span>' : ''}
+            ${isHub ? '<span style="background:#059669;color:#fff;font-size:9px;font-weight:700;text-transform:uppercase;padding:2px 8px;border-radius:999px;white-space:nowrap;display:inline-block;margin-top:4px">Il tuo Hub</span>' : ''}
           </div>
           <p style="font-size:11px;color:#64748b;font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;display:flex;align-items:flex-start;gap:5px">
             <svg style="flex-shrink:0;margin-top:1px" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
             ${p.address}
           </p>
           ${formatHoursForPopup(p.openingHours) ? `
-          <div style="font-size:11px;color:#475569;border-top:1px solid #f1f5f9;padding-top:10px;margin-bottom:10px;display:flex;align-items:flex-start;gap:6px">
+          <div style="font-size:11px;color:#059669;border-top:1px solid #f1f5f9;padding-top:10px;margin-bottom:10px;display:flex;align-items:flex-start;gap:6px">
             <svg style="flex-shrink:0;margin-top:2px" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             <div style="line-height:1.6">${formatHoursForPopup(p.openingHours)}</div>
           </div>` : ''}
