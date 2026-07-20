@@ -113,6 +113,5 @@
 }
 
 .modern-popup .leaflet-popup-close-button {
-  @apply !top-3 !right-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200;
-  font-size: 18px !important;
+  display: none !important;
 }

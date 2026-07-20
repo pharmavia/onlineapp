@@ -132,7 +132,7 @@ interface PharmaviaState {
   updateHubPatient: (userId: string, updates: { phone?: string; loyaltyCardNumber?: string }) => Promise<{ success: boolean; error?: string }>;
   updateMyProfile: (updates: { phone?: string; deliveryAddress?: string; name?: string }) => Promise<{ success: boolean; error?: string }>;
 
-  addOffer: (pharmacyId: string, title: string, desc: string, isPrivate: boolean, link?: string, imageUrl?: string) => Promise<void>;
+  addOffer: (pharmacyId: string, title: string, desc: string, isPrivate: boolean, link?: string, imageUrl?: string, imageFit?: string) => Promise<void>;
   updateOffer: (id: string, updates: Partial<PharmacyOffer>) => Promise<void>;
   deleteOffer: (id: string) => Promise<void>;
 
@@ -627,7 +627,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             offers: (offs.data || []).map(o => ({
               id: o.id, pharmacyId: o.pharmacy_id, title: o.title, description: o.description,
               imageUrl: o.image_url, externalLink: o.external_link, timestamp: o.timestamp,
-              isPrivate: o.is_private
+              isPrivate: o.is_private, imageFit: (o.image_fit || 'cover') as 'cover' | 'contain'
             })),
             isInitialDataLoading: false,
             supabaseOffline: false
@@ -1997,9 +1997,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           set({ isInitialDataLoading: false });
         }
       },
-      addOffer: async (pharmacyId, title, desc, isPrivate, link, imageUrl) => {
+      addOffer: async (pharmacyId, title, desc, isPrivate, link, imageUrl, imageFit) => {
         const { error } = await supabase.from('offers').insert({ 
-          pharmacy_id: pharmacyId, title, description: desc, is_private: isPrivate, external_link: link, image_url: imageUrl, timestamp: Date.now() 
+          pharmacy_id: pharmacyId, title, description: desc, is_private: isPrivate, external_link: link, image_url: imageUrl, timestamp: Date.now(), image_fit: imageFit || 'cover'
         });
         if (error) {
           console.error("Add offer error:", error);
@@ -2009,7 +2009,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       },
       updateOffer: async (id, updates) => {
         const { error } = await supabase.from('offers').update({ 
-          title: updates.title, description: updates.description, is_private: updates.isPrivate, external_link: updates.externalLink, image_url: updates.imageUrl 
+          title: updates.title, description: updates.description, is_private: updates.isPrivate, external_link: updates.externalLink, image_url: updates.imageUrl, image_fit: updates.imageFit
         }).eq('id', id);
         if (error) {
           console.error("Update offer error:", error);

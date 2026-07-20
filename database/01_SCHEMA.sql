@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS public.offers (
   external_link TEXT,
   timestamp    BIGINT NOT NULL,
   is_private   BOOLEAN DEFAULT false,
+  image_fit    TEXT DEFAULT 'cover',
   created_at   TIMESTAMP DEFAULT now()
 );
 
@@ -627,6 +628,15 @@ CREATE POLICY licenses_super_admin ON public.licenses FOR ALL USING (public.is_s
 CREATE POLICY offers_read ON public.offers FOR SELECT USING (
   is_private = false
   OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = offers.pharmacy_id)
+  OR (is_private = true AND EXISTS (
+    SELECT 1 FROM public.profiles WHERE id = auth.uid() AND pharmacy_id = offers.pharmacy_id
+  ))
+  OR (is_private = true AND EXISTS (
+    SELECT 1 FROM public.connections c
+    JOIN public.profiles p ON p.id = c.patient_id
+    WHERE c.caregiver_id = auth.uid()
+    AND p.pharmacy_id = offers.pharmacy_id
+  ))
 );
 CREATE POLICY offers_insert ON public.offers FOR INSERT WITH CHECK (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
 CREATE POLICY offers_update ON public.offers FOR UPDATE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));

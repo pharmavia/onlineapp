@@ -150,6 +150,7 @@ export interface PharmacyOffer {
   externalLink?: string;
   timestamp: number;
   isPrivate: boolean; // True if only for licensed hub patients
+  imageFit?: 'cover' | 'contain'; // How the image is displayed: crop (cover) or show full (contain)
 }
 
 export interface RefillRequest {

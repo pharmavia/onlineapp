@@ -64,7 +64,7 @@ const PharmacyDashboard: React.FC = () => {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
   
-  const [offerForm, setOfferForm] = useState({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '' });
+  const [offerForm, setOfferForm] = useState({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover' as 'cover' | 'contain' });
   const [provisionForm, setProvisionForm] = useState({ email: '', name: '', phone: '', taxCode: '', loyaltyCardNumber: '' });
   const [settingsForm, setSettingsForm] = useState({ phone: '', website: '', openingHours: '' });
   const [isProvisioning, setIsProvisioning] = useState(false);
@@ -214,7 +214,8 @@ const PharmacyDashboard: React.FC = () => {
            description: offerForm.desc,
            isPrivate: offerForm.isPrivate,
            externalLink: offerForm.link,
-           imageUrl: offerForm.imageUrl
+           imageUrl: offerForm.imageUrl,
+           imageFit: offerForm.imageFit
         });
       } else {
         await addOffer(
@@ -223,7 +224,8 @@ const PharmacyDashboard: React.FC = () => {
           offerForm.desc, 
           offerForm.isPrivate, 
           offerForm.link, 
-          offerForm.imageUrl
+          offerForm.imageUrl,
+          offerForm.imageFit
         );
       }
       setShowOfferModal(false);
@@ -920,7 +922,7 @@ const PharmacyDashboard: React.FC = () => {
                       <p className="text-[11px] font-bold uppercase text-slate-400 tracking-wider mt-0.5">Gestione Post ed Offerte</p>
                    </div>
                    <button 
-                     onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '' }); setShowOfferModal(true); }} 
+                     onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover' }); setShowOfferModal(true); }} 
                      className="px-4 md:px-6 py-3 md:py-3.5 bg-emerald-600 text-white rounded-xl font-bold text-[12px] md:text-[13px] uppercase tracking-wider shadow-lg shadow-emerald-600/20 flex items-center space-x-2 hover:bg-emerald-700 active:scale-95 transition-all"
                    >
                      <Plus size={18} strokeWidth={2.5} />
@@ -941,7 +943,7 @@ const PharmacyDashboard: React.FC = () => {
                             <div className="pt-2 flex items-center justify-between mt-auto">
                                <p className={`text-[10px] font-semibold ${settings.isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>{format(offer.timestamp, 'dd/MM/yyyy')}</p>
                                <div className="flex items-center space-x-2">
-                                 <button onClick={() => { setEditingOfferId(offer.id); setOfferForm({ title: offer.title, desc: offer.description, isPrivate: offer.isPrivate, link: offer.externalLink || '', imageUrl: offer.imageUrl || '' }); setShowOfferModal(true); }} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-emerald-400' : 'bg-slate-50 text-slate-400 hover:text-emerald-600'}`}><Edit2 size={14}/></button>
+                                 <button onClick={() => { setEditingOfferId(offer.id); setOfferForm({ title: offer.title, desc: offer.description, isPrivate: offer.isPrivate, link: offer.externalLink || '', imageUrl: offer.imageUrl || '', imageFit: (offer.imageFit || 'cover') as 'cover' | 'contain' }); setShowOfferModal(true); }} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-emerald-400' : 'bg-slate-50 text-slate-400 hover:text-emerald-600'}`}><Edit2 size={14}/></button>
                                  <button onClick={() => deleteOffer(offer.id)} className={`p-2 rounded-lg transition-colors ${settings.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-rose-400' : 'bg-slate-50 text-slate-400 hover:text-brand-warning'}`}><Trash2 size={14}/></button>
                                </div>
                             </div>
@@ -952,7 +954,7 @@ const PharmacyDashboard: React.FC = () => {
                      <div className={`col-span-full py-16 text-center rounded-2xl ${settings.isDarkMode ? 'bg-slate-900' : 'bg-white border border-slate-200'}`}>
                        <Send size={32} className="mx-auto mb-3 opacity-20" />
                        <p className="font-black uppercase text-[10px] opacity-20">Nessun post pubblicato</p>
-                       <button onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '' }); setShowOfferModal(true); }} className="mt-4 px-6 py-3 bg-emerald-600 text-white rounded-xl font-bold text-[12px] uppercase tracking-wider">Crea il primo post</button>
+                       <button onClick={() => { setEditingOfferId(null); setOfferForm({ title: '', desc: '', isPrivate: false, link: '', imageUrl: '', imageFit: 'cover' }); setShowOfferModal(true); }} className="mt-4 px-6 py-3 bg-emerald-600 text-white rounded-xl font-bold text-[12px] uppercase tracking-wider">Crea il primo post</button>
                      </div>
                    )}
                 </div>
@@ -1460,6 +1462,27 @@ const PharmacyDashboard: React.FC = () => {
                            <Globe size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" />
                            <input placeholder="Oppure incolla URL immagine..." value={offerForm.imageUrl} onChange={e => setOfferForm({...offerForm, imageUrl: e.target.value})} className="w-full p-3.5 pl-12 bg-slate-50 border border-slate-200 rounded-xl text-[11px] font-semibold outline-none focus:border-emerald-500 transition-all" />
                         </div>
+                        {offerForm.imageUrl && (
+                          <div className="space-y-1.5">
+                            <label className="text-[10px] font-bold uppercase text-slate-400 tracking-wider ml-1">Visualizzazione Immagine</label>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setOfferForm(prev => ({ ...prev, imageFit: 'cover' }))}
+                                className={`flex-1 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all border ${offerForm.imageFit === 'cover' ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm' : 'bg-slate-50 text-slate-400 border-slate-200'}`}
+                              >
+                                Ritaglia (Cover)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setOfferForm(prev => ({ ...prev, imageFit: 'contain' }))}
+                                className={`flex-1 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all border ${offerForm.imageFit === 'contain' ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm' : 'bg-slate-50 text-slate-400 border-slate-200'}`}
+                              >
+                                Intera (Contain)
+                              </button>
+                            </div>
+                          </div>
+                        )}
                     </div>
                  </div>
 

@@ -234,10 +234,10 @@ const Bacheca: React.FC = () => {
       const marker = L.marker([p.lat, p.lng], { icon }).addTo(markersLayerRef.current).bindPopup(popupContent, {
         maxWidth: 300,
         className: 'modern-popup',
-        autoPanPaddingTopLeft: [50, 160], // Ensure popup stays below search bar
+        autoPanPaddingTopLeft: [50, 160],
         autoPanPaddingBottomRight: [50, 50],
-        closeOnClick: false, // Prevent closing when clicking map
-        closeOnMove: false // Ensure it stays open while panning
+        closeButton: false,
+        closeOnMove: false
       });
 
       if (openPharmacyId === p.id) {
@@ -344,9 +344,9 @@ const Bacheca: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <h4 className={`font-black text-sm truncate ${textColor}`}>{offer.title}</h4>
                       {offer.isPrivate && (
-                        <div className="flex items-center gap-1 bg-emerald-500 text-white text-[7px] font-black uppercase px-1.5 py-0.5 rounded shadow-sm">
-                          <Star size={8} fill="white" />
-                          <span>Premium</span>
+                        <div className="flex items-center gap-1 bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 text-[7px] font-black uppercase px-1.5 py-0.5 rounded shadow-sm">
+                          <Star size={8} className="text-emerald-500" fill="currentColor" />
+                          <span>Solo Hub</span>
                         </div>
                       )}
                     </div>
@@ -366,7 +366,7 @@ const Bacheca: React.FC = () => {
                   )}
                   <div className="flex gap-1">
                     {offer.externalLink && (
-                      <a href={offer.externalLink} target="_blank" rel="noopener noreferrer" className="p-3 text-emerald-500 hover:bg-emerald-500/10 rounded-xl transition-colors">
+                      <a href={offer.externalLink.startsWith('http') ? offer.externalLink : `https://${offer.externalLink}`} target="_blank" rel="noopener noreferrer" className="p-3 text-emerald-500 hover:bg-emerald-500/10 rounded-xl transition-colors">
                         <ExternalLink size={20} />
                       </a>
                     )}
@@ -392,23 +392,36 @@ const Bacheca: React.FC = () => {
                      <ShoppingBag size={20} />
                    </div>
                    <div className="flex-1 min-w-0">
-                     <div className="flex items-center gap-2">
+                     <div className="flex items-center gap-2 flex-wrap">
                        <h4 className={`font-black uppercase text-[11px] tracking-[0.2em] truncate ${isHub ? 'text-emerald-500' : 'text-slate-500'}`}>{pharmacy?.name}</h4>
                        {offer.isPrivate && (
-                         <div className="px-2 py-0.5 bg-emerald-500 text-white text-[7px] font-black uppercase rounded-md shadow-sm flex items-center space-x-1 shrink-0">
-                           <Star size={8} fill="white" strokeWidth={3} />
-                           <span>Premium</span>
+                         <div className="px-2 py-0.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 text-[7px] font-black uppercase rounded-md flex items-center space-x-1 shrink-0">
+                           <Star size={8} className="text-emerald-500" fill="currentColor" strokeWidth={3} />
+                           <span>Solo Hub</span>
                          </div>
                        )}
                      </div>
-                     <p className="text-[9px] font-bold opacity-40 uppercase tracking-widest mt-1">Post Pubblicato</p>
+                     <p className="text-[9px] font-bold opacity-40 uppercase tracking-widest mt-1">{format(offer.timestamp, 'd MMM yyyy')}</p>
                    </div>
                 </div>
 
                 {offer.imageUrl && (
-                  <div className="h-56 w-full rounded-3xl overflow-hidden border-2 border-emerald-500/10 shadow-inner relative z-20">
-                     <img src={offer.imageUrl} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" alt={offer.title} referrerPolicy="no-referrer" />
-                     <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
+                  <div className={`w-full rounded-3xl overflow-hidden border-2 border-emerald-500/10 shadow-inner relative z-20 ${
+                    offer.imageFit === 'contain'
+                      ? (settings.isDarkMode ? 'bg-slate-800' : 'bg-slate-100')
+                      : 'h-56'
+                  }`}>
+                     <img
+                       src={offer.imageUrl}
+                       className={`w-full ${
+                         offer.imageFit === 'contain'
+                           ? 'object-contain max-h-80'
+                           : 'h-full object-cover group-hover:scale-110 transition-transform duration-700'
+                       }`}
+                       alt={offer.title}
+                       referrerPolicy="no-referrer"
+                     />
+                     {offer.imageFit !== 'contain' && <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />}
                   </div>
                 )}
 
@@ -426,7 +439,7 @@ const Bacheca: React.FC = () => {
                    </div>
                    <div className="flex items-center space-x-4">
                      {offer.externalLink && (
-                       <a href={offer.externalLink} target="_blank" rel="noopener noreferrer" className="flex items-center space-x-2 font-black text-[10px] uppercase text-emerald-500 group/link">
+                       <a href={offer.externalLink.startsWith('http') ? offer.externalLink : `https://${offer.externalLink}`} target="_blank" rel="noopener noreferrer" className="flex items-center space-x-2 font-black text-[10px] uppercase text-emerald-500 group/link">
                          <span>Vedi Offerta</span>
                          <ExternalLink size={16} className="group-hover/link:translate-x-1 group-hover/link:-translate-y-1 transition-transform" />
                        </a>
