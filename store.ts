@@ -801,7 +801,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
 
           for (const [patientId, medNames] of missedByPatient.entries()) {
             const caregiverConns = allConnections.filter(
-              c => c.patientId === patientId && c.permissions.view
+              // Use the dedicated 'notify' permission if set; fall back to 'view'
+              // for connections created before 'notify' was introduced.
+              c => c.patientId === patientId && (c.permissions.notify ?? c.permissions.view)
             );
             const uniqueMeds = [...new Set(medNames)].join(', ');
             const patientConn = allConnections.find(c => c.patientId === patientId);
@@ -1180,7 +1182,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
               caregiver_id: user.id,
               caregiver_name: user.name,
               status: 'pending',
-              permissions: { view: true, confirm: true, edit: true, canAdd: true, manageRefills: true }
+              permissions: { view: true, confirm: true, edit: true, canAdd: true, manageRefills: true, notify: true }
             })
             .select()
             .single();
@@ -1656,6 +1658,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
                 body: JSON.stringify(payload),
               }).catch(e => console.warn('[PharmaVia] Webhook delivery failed:', e));
             }
+          }
         }
         // Notify patient at every status transition
         {
@@ -2094,8 +2097,18 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
       },
       addOffer: async (pharmacyId, title, desc, isPrivate, link, imageUrl, imageFit, imageCropY) => {
-        const { error } = await supabase.from('offers').insert({ 
-          pharmacy_id: pharmacyId, title, description: desc, is_private: isPrivate, external_link: link, image_url: imageUrl, timestamp: Date.now(), image_fit: imageFit || 'cover', image_crop_y: imageCropY ?? 50
+        // Validate and normalise the external link URL — reject javascript:/data: schemes.
+        let safeLink: string | null = null;
+        if (link && link.trim()) {
+          const raw = link.trim();
+          const full = raw.startsWith('http://') || raw.startsWith('https://') ? raw : 'https://' + raw;
+          try {
+            const parsed = new URL(full);
+            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') safeLink = parsed.href;
+          } catch { /* invalid URL — discard */ }
+        }
+        const { error } = await supabase.from('offers').insert({
+          pharmacy_id: pharmacyId, title, description: desc, is_private: isPrivate, external_link: safeLink, image_url: imageUrl, timestamp: Date.now(), image_fit: imageFit || 'cover', image_crop_y: imageCropY ?? 50
         });
         if (error) {
           console.error("Add offer error:", error);
@@ -2138,7 +2151,25 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         await get().fetchInitialData();
       },
       updateOffer: async (id, updates) => {
-        const { error } = await supabase.from('offers').update({ 
+        // Validate and normalise external link if being updated.
+        if (updates.externalLink !== undefined) {
+          const raw = (updates.externalLink ?? '').trim();
+          if (raw) {
+            const full = raw.startsWith('http://') || raw.startsWith('https://') ? raw : 'https://' + raw;
+            try {
+              const parsed = new URL(full);
+              updates = {
+                ...updates,
+                externalLink: (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : undefined,
+              };
+            } catch {
+              updates = { ...updates, externalLink: undefined };
+            }
+          } else {
+            updates = { ...updates, externalLink: undefined };
+          }
+        }
+        const { error } = await supabase.from('offers').update({
           title: updates.title, description: updates.description, is_private: updates.isPrivate, external_link: updates.externalLink, image_url: updates.imageUrl, image_fit: updates.imageFit, image_crop_y: updates.imageCropY
         }).eq('id', id);
         if (error) {

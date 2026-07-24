@@ -50,6 +50,16 @@ serve(async (req) => {
     const body = await req.json().catch(() => ({}))
     const { action, patientEmail, licenseId, name, phone, password, taxCode, role, address, lat, lng, website, openingHours, totalLicenses } = body
 
+    // Server-side email format validation
+    if (action === 'assign-license' && patientEmail) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+      if (!emailRegex.test((patientEmail as string).toLowerCase().trim())) {
+        return new Response(JSON.stringify({ success: false, error: 'FORMATO EMAIL NON VALIDO' }), {
+          status: 400, headers: { ...CORS, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
     const { data: adminProfile, error: profileError } = await supabaseClient
       .from('profiles')
       .select('pharmacy_id, role')

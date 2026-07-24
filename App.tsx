@@ -553,7 +553,7 @@ const App: React.FC = () => {
        e.preventDefault();
        setResetError('');
        if (resetPass !== resetConfirm) { setResetError("LE PASSWORD NON COINCIDONO"); return; }
-       if (resetPass.length < 6) { setResetError("MINIMO 6 CARATTERI"); return; }
+       if (resetPass.length < 8) { setResetError("MINIMO 8 CARATTERI"); return; }
        setResetLoading(true);
        const res = await updatePassword(resetPass);
        if (res.success) {

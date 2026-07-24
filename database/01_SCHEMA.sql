@@ -311,14 +311,22 @@ END; $$;
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 DECLARE v_pharmacy_id UUID;
+        v_role        TEXT;
 BEGIN
   BEGIN v_pharmacy_id := (NEW.raw_user_meta_data->>'pharmacy_id')::UUID;
   EXCEPTION WHEN others THEN v_pharmacy_id := NULL; END;
+  -- Prevent self-assignment of privileged roles during self-registration.
+  -- PHARMACY_ADMIN and SUPER_ADMIN can only be assigned server-side (via
+  -- assign-license Edge Function or 03_ADMIN.sql).
+  v_role := COALESCE(NEW.raw_user_meta_data->>'role', 'BASE_PATIENT');
+  IF v_role NOT IN ('BASE_PATIENT', 'HUB_PATIENT', 'CAREGIVER') THEN
+    v_role := 'BASE_PATIENT';
+  END IF;
   INSERT INTO public.profiles (id, email, name, role, pharmacy_id, status, registration_status, show_intro)
   VALUES (
     NEW.id, NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name', NEW.email),
-    COALESCE(NEW.raw_user_meta_data->>'role', 'BASE_PATIENT'),
+    v_role,
     v_pharmacy_id, 'active', 'active', true
   ) ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
@@ -520,7 +528,27 @@ CREATE POLICY profiles_read ON public.profiles FOR SELECT USING (
              WHERE p.admin_id = auth.uid() AND LOWER(TRIM(l.patient_email)) = LOWER(TRIM(profiles.email)))
 );
 CREATE POLICY profiles_insert   ON public.profiles FOR INSERT WITH CHECK (auth.uid() = id);
-CREATE POLICY profiles_update   ON public.profiles FOR UPDATE USING (auth.uid() = id);
+-- Prevent role escalation: users can update their own profile but cannot
+-- change their role to SUPER_ADMIN or PHARMACY_ADMIN.
+-- A separate policy allows existing PHARMACY_ADMINs to update their own profile.
+CREATE POLICY profiles_update   ON public.profiles FOR UPDATE
+  USING  (auth.uid() = id)
+  WITH CHECK (
+    auth.uid() = id
+    AND role NOT IN ('SUPER_ADMIN', 'PHARMACY_ADMIN')
+  );
+-- Pharmacy admins can update their own profile fields (name, phone, settings)
+-- but cannot escalate to SUPER_ADMIN.
+DROP POLICY IF EXISTS profiles_pharmacy_admin_self_update ON public.profiles;
+CREATE POLICY profiles_pharmacy_admin_self_update ON public.profiles FOR UPDATE
+  USING (
+    auth.uid() = id
+    AND EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid())
+  )
+  WITH CHECK (
+    auth.uid() = id
+    AND role = 'PHARMACY_ADMIN'
+  );
 CREATE POLICY profiles_delete   ON public.profiles FOR DELETE USING (auth.uid() = id);
 CREATE POLICY profiles_super_admin_read   ON public.profiles FOR SELECT USING ((auth.jwt()->'app_metadata'->>'role') = 'SUPER_ADMIN');
 CREATE POLICY profiles_super_admin_update ON public.profiles FOR UPDATE USING ((auth.jwt()->'app_metadata'->>'role') = 'SUPER_ADMIN');

@@ -65,8 +65,49 @@ serve(async (req) => {
 
     const { userId, title, body, url, notification } = await req.json();
     if (!userId || !title) {
-      return new Response(JSON.stringify({ error: 'userId and title are required' }), { status: 400, headers: CORS });
+      return new Response(JSON.stringify({ error: 'userId and title are required' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } });
     }
+
+    // ── Relationship authorisation ────────────────────────────────────────────
+    // An authenticated caller may only push to themselves or to users they have
+    // an established relationship with (caregiver-patient connection, or a
+    // pharmacy admin sending to a licensed patient). This prevents an
+    // authenticated user from spamming arbitrary users by knowing their UUID.
+    if (caller.id !== userId) {
+      let authorized = false;
+
+      // 1. Caregiver-patient connection (bidirectional: patient → caregiver or caregiver → patient)
+      const { count: connCount } = await verifyClient
+        .from('connections')
+        .select('*', { count: 'exact', head: true })
+        .or(`and(caregiver_id.eq.${caller.id},patient_id.eq.${userId}),and(patient_id.eq.${caller.id},caregiver_id.eq.${userId})`);
+      if (connCount && connCount > 0) authorized = true;
+
+      // 2. Pharmacy admin sending to a licensed patient of their pharmacy
+      if (!authorized) {
+        const { data: pharmacy } = await verifyClient
+          .from('pharmacies')
+          .select('id')
+          .eq('admin_id', caller.id)
+          .maybeSingle();
+        if (pharmacy) {
+          const { data: targetProfile } = await verifyClient
+            .from('profiles')
+            .select('pharmacy_id')
+            .eq('id', userId)
+            .maybeSingle();
+          if (targetProfile?.pharmacy_id === pharmacy.id) authorized = true;
+        }
+      }
+
+      if (!authorized) {
+        return new Response(JSON.stringify({ error: 'Forbidden: no relationship with target user' }), {
+          status: 403,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────────
 
     // If a notification payload is provided, persist it to the DB using the
     // service-role client (bypasses RLS — safe since this function is server-side).
