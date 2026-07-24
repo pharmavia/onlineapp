@@ -2,16 +2,29 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.48.1"
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Max-Age': '86400',
+const ALLOWED_ORIGINS = [
+  'https://onlineapp-lilac.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
+
+function corsHeaders(origin: string | null) {
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin',
+  };
 }
 
 serve(async (req) => {
+  const origin = req.headers.get('Origin');
+  const CORS = corsHeaders(origin);
+
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { status: 200, headers: corsHeaders })
+    return new Response('ok', { status: 200, headers: CORS })
   }
 
   const supabaseUrl = (globalThis as any).Deno.env.get('SUPABASE_URL') ?? ''
@@ -30,7 +43,7 @@ serve(async (req) => {
     
     if (authError || !adminUser) {
       return new Response(JSON.stringify({ error: "SESSIONE SCADUTA" }), { 
-        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' } 
       })
     }
 
@@ -134,7 +147,7 @@ serve(async (req) => {
       if (upsertError) console.error("Profile Upsert Error:", upsertError)
 
       return new Response(JSON.stringify({ success: true, license: newLic }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        headers: { ...CORS, 'Content-Type': 'application/json' }
       })
     }
 
@@ -147,7 +160,7 @@ serve(async (req) => {
       const { data: profile } = await supabaseClient.from('profiles').select('id').eq('email', license.patient_email).maybeSingle();
       if (profile) await supabaseClient.from('profiles').update({ pharmacy_id: null }).eq('id', profile.id);
 
-      return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify({ success: true }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
 
     if (action === 'provision-pharmacy') {
@@ -215,16 +228,16 @@ serve(async (req) => {
       }
 
       return new Response(JSON.stringify({ success: true, pharmacyId: tempPharmacyId }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        headers: { ...CORS, 'Content-Type': 'application/json' }
       })
     }
 
-    return new Response(JSON.stringify({ success: false, error: 'AZIONE NON VALIDA' }), { status: 200, headers: corsHeaders })
+    return new Response(JSON.stringify({ success: false, error: 'AZIONE NON VALIDA' }), { status: 200, headers: CORS })
   } catch (err: any) {
     console.error("Deno Edge Function Error:", err.message);
     // Return 200 so supabase-js exposes the body; the store checks data.success
     return new Response(JSON.stringify({ success: false, error: err.message.toUpperCase() }), {
-      status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      status: 200, headers: { ...CORS, 'Content-Type': 'application/json' }
     })
   }
 })

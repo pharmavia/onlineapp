@@ -601,7 +601,9 @@ CREATE POLICY caregiver_requests_delete ON public.caregiver_requests FOR DELETE 
 CREATE POLICY caregiver_requests_super_admin ON public.caregiver_requests FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 
 -- PHARMACIES
-CREATE POLICY pharmacies_read   ON public.pharmacies FOR SELECT USING (true);
+-- Require authentication: anon callers cannot enumerate pharmacy data
+-- (webhook_url, admin_id, license counts must not be publicly readable).
+CREATE POLICY pharmacies_read   ON public.pharmacies FOR SELECT USING (auth.uid() IS NOT NULL);
 CREATE POLICY pharmacies_insert ON public.pharmacies FOR INSERT WITH CHECK (auth.uid() = admin_id);
 CREATE POLICY pharmacies_update ON public.pharmacies FOR UPDATE USING (auth.uid() = admin_id);
 CREATE POLICY pharmacies_delete ON public.pharmacies FOR DELETE USING (auth.uid() = admin_id);
@@ -627,18 +629,22 @@ CREATE POLICY licenses_delete ON public.licenses FOR DELETE USING (
 CREATE POLICY licenses_super_admin ON public.licenses FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());
 
 -- OFFERS
+-- Require authentication before any offer is visible — prevents anonymous
+-- enumeration of public offers via the anon key.
 CREATE POLICY offers_read ON public.offers FOR SELECT USING (
-  is_private = false
-  OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = offers.pharmacy_id)
-  OR (is_private = true AND EXISTS (
-    SELECT 1 FROM public.profiles WHERE id = auth.uid() AND pharmacy_id = offers.pharmacy_id
-  ))
-  OR (is_private = true AND EXISTS (
-    SELECT 1 FROM public.connections c
-    JOIN public.profiles p ON p.id = c.patient_id
-    WHERE c.caregiver_id = auth.uid()
-    AND p.pharmacy_id = offers.pharmacy_id
-  ))
+  auth.uid() IS NOT NULL AND (
+    is_private = false
+    OR EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = offers.pharmacy_id)
+    OR (is_private = true AND EXISTS (
+      SELECT 1 FROM public.profiles WHERE id = auth.uid() AND pharmacy_id = offers.pharmacy_id
+    ))
+    OR (is_private = true AND EXISTS (
+      SELECT 1 FROM public.connections c
+      JOIN public.profiles p ON p.id = c.patient_id
+      WHERE c.caregiver_id = auth.uid()
+      AND p.pharmacy_id = offers.pharmacy_id
+    ))
+  )
 );
 CREATE POLICY offers_insert ON public.offers FOR INSERT WITH CHECK (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));
 CREATE POLICY offers_update ON public.offers FOR UPDATE USING (EXISTS (SELECT 1 FROM public.pharmacies WHERE admin_id = auth.uid() AND id = pharmacy_id));

@@ -156,6 +156,11 @@ serve(async (req) => {
     if (provided !== cronSecret) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: CORS });
     }
+  } else {
+    // CRON_SECRET not set — log a warning. Set it via:
+    //   supabase secrets set CRON_SECRET=<strong-random-value>
+    // to prevent unauthenticated triggering of this function.
+    console.warn('[send-dose-reminders] CRON_SECRET is not set. Anyone can trigger this function.');
   }
 
   try {

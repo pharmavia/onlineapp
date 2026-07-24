@@ -11,6 +11,34 @@ import { usePharmaviaStore } from '../store';
 type DayKey = 'lun'|'mar'|'mer'|'gio'|'ven'|'sab'|'dom';
 interface DayHours { open: boolean; from: string; to: string; from2?: string; to2?: string; }
 const TODAY_KEY = (['dom','lun','mar','mer','gio','ven','sab'] as DayKey[])[new Date().getDay()];
+
+/** Escape HTML special characters to prevent XSS when inserting DB values into Leaflet popup HTML. */
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#x27;');
+}
+
+/**
+ * Validate and normalise a pharmacy website URL.
+ * Returns null if the scheme is not http/https (blocks javascript:, data:, etc.).
+ */
+function safeWebsiteUrl(raw: string): string | null {
+  const url = raw.startsWith('http://') || raw.startsWith('https://')
+    ? raw
+    : 'https://' + raw;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 const getTodayHours = (raw?: string | null): DayHours | null => {
   if (!raw) return null;
   try {
@@ -26,10 +54,10 @@ function formatHoursForPopup(raw?: string | null): string {
     const h = JSON.parse(raw) as Record<string, { open: boolean; from: string; to: string; from2?: string; to2?: string }>;
     const labels: Record<string, string> = { lun:'Lun', mar:'Mar', mer:'Mer', gio:'Gio', ven:'Ven', sab:'Sab', dom:'Dom' };
     return Object.entries(h).map(([k, v]) => {
-      const name = labels[k] ?? k;
+      const name = escapeHtml(labels[k] ?? k);
       if (!v?.open) return `<span style="opacity:.45">${name}: Chiuso</span>`;
-      const s1 = `${v.from}–${v.to}`;
-      const s2 = v.from2 ? ` &nbsp;/&nbsp; ${v.from2}–${v.to2}` : '';
+      const s1 = `${escapeHtml(v.from)}\u2013${escapeHtml(v.to)}`;
+      const s2 = v.from2 ? ` &nbsp;/&nbsp; ${escapeHtml(v.from2)}\u2013${escapeHtml(v.to2 ?? '')}` : '';
       return `<span><b>${name}</b>: ${s1}${s2}</span>`;
     }).join('<br>');
   } catch { return ''; }
@@ -184,12 +212,12 @@ const Farmacie: React.FC = () => {
       const farmaciePopupContent = `
         <div style="font-family:sans-serif;min-width:220px;max-width:280px;padding:16px;line-height:1.5">
           <div style="margin-bottom:10px">
-            <strong style="font-size:15px;color:#0f172a;line-height:1.2;display:block">${p.name}</strong>
+            <strong style="font-size:15px;color:#0f172a;line-height:1.2;display:block">${escapeHtml(p.name)}</strong>
             ${isHub ? '<span style="background:#059669;color:#fff;font-size:9px;font-weight:700;text-transform:uppercase;padding:2px 8px;border-radius:999px;white-space:nowrap;display:inline-block;margin-top:4px">Il tuo Hub</span>' : ''}
           </div>
           <p style="font-size:11px;color:#64748b;font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;display:flex;align-items:flex-start;gap:5px">
             <svg style="flex-shrink:0;margin-top:1px" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-            ${p.address}
+            ${escapeHtml(p.address)}
           </p>
           ${formatHoursForPopup(p.openingHours) ? `
           <div style="font-size:11px;color:#059669;border-top:1px solid #f1f5f9;padding-top:10px;margin-bottom:10px;display:flex;align-items:flex-start;gap:6px">
@@ -197,14 +225,14 @@ const Farmacie: React.FC = () => {
             <div style="line-height:1.6">${formatHoursForPopup(p.openingHours)}</div>
           </div>` : ''}
           ${p.phone ? `
-          <a href="tel:${p.phone}" style="font-size:11px;color:#10b981;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:6px;margin-bottom:6px">
+          <a href="tel:${encodeURIComponent(p.phone)}" style="font-size:11px;color:#10b981;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:6px;margin-bottom:6px">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-            ${p.phone}
+            ${escapeHtml(p.phone)}
           </a>` : ''}
-          ${p.website ? `
-          <a href="${p.website.startsWith('http') ? p.website : 'https://' + p.website}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#10b981;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:6px;margin-bottom:10px">
+          ${p.website && safeWebsiteUrl(p.website) ? `
+          <a href="${escapeHtml(safeWebsiteUrl(p.website)!)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#10b981;font-weight:700;text-decoration:none;display:flex;align-items:center;gap:6px;margin-bottom:10px">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-            ${p.website.replace(/^https?:\/\//, '')}
+            ${escapeHtml(p.website.replace(/^https?:\/\//, ''))}
           </a>` : ''}
           <a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.address)}" target="_blank" rel="noopener noreferrer"
             style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px;background:#10b981;color:#fff;border-radius:10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;text-decoration:none;margin-top:4px">

@@ -11,7 +11,7 @@ Complete step-by-step guide to get your PharmaVia app running with Supabase and 
 - ✅ Environment variables in `.env.example`:
   - `VITE_SUPABASE_URL`
   - `VITE_SUPABASE_ANON_KEY`
-  - `VITE_ADMIN_SECRET_PIN` (for admin portal)
+  > ⚠️ The admin PIN is **not** a VITE_ variable — it lives exclusively as a Supabase Edge Function secret (`ADMIN_SECRET_PIN`). Never add it to `.env` or Vercel env vars.
 
 ---
 
@@ -28,10 +28,9 @@ Verify the file contains:
 ```
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-anon-key
-VITE_ADMIN_SECRET_PIN=<YOUR_SECRET_PIN_HERE>
 ```
 
-These are already in `.env.example`, so `.env` should auto-work.
+> ⚠️ **The admin PIN is NOT a VITE_ environment variable.** It is set as a Supabase Edge Function secret (`ADMIN_SECRET_PIN`) in the Supabase Dashboard → Settings → Edge Function Secrets. Adding it as a `VITE_` variable would expose it in the client bundle.
 
 ---
 
@@ -195,8 +194,8 @@ git push origin main
    ```
    VITE_SUPABASE_URL=https://your-project.supabase.co
    VITE_SUPABASE_ANON_KEY=your-anon-key
-   VITE_ADMIN_SECRET_PIN=<YOUR_SECRET_PIN_HERE>
    ```
+   > ⚠️ Do **not** add `VITE_ADMIN_SECRET_PIN` here. The admin PIN is set in Supabase Dashboard → Settings → Edge Function Secrets as `ADMIN_SECRET_PIN`.
 3. Redeploy the project
 
 Visit your Vercel URL and test again ✓
@@ -243,7 +242,7 @@ Your app is now ready to demo with:
 
 Before going fully live:
 
-1. **Change Admin PIN**: Update `VITE_ADMIN_SECRET_PIN` to something unique
+1. **Change Admin PIN**: Update `ADMIN_SECRET_PIN` in Supabase Dashboard → Settings → Edge Function Secrets to a unique, strong value
 2. **Use real emails**: Replace test emails with actual user emails
 3. **Enable email verification**: In Supabase Auth settings
 4. **Set strong passwords**: For all demo accounts

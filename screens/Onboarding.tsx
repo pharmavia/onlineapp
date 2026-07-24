@@ -70,7 +70,7 @@ const Onboarding: React.FC = () => {
 
     if (mode === 'forceReset') {
        if (password !== confirmPassword) { setError("LE PASSWORD NON COINCIDONO"); return; }
-       if (password.length < 6) { setError("PASSWORD TROPPO CORTA (MIN 6 CARATTERI)"); return; }
+       if (password.length < 8) { setError("PASSWORD TROPPO CORTA (MIN 8 CARATTERI)"); return; }
        setIsLoading(true);
        const res = await updatePassword(password);
        setIsLoading(false);

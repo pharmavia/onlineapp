@@ -9,10 +9,20 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.48.1"
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+const ALLOWED_ORIGINS = [
+  'https://onlineapp-lilac.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
+
+function corsHeaders(origin: string | null) {
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Vary': 'Origin',
+  };
 }
 
 // Simple in-memory rate limiter (resets on cold start, ~5 min warm window)
@@ -21,13 +31,16 @@ const MAX_ATTEMPTS = 5;
 const WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
 serve(async (req) => {
+  const origin = req.headers.get('Origin');
+  const CORS = corsHeaders(origin);
+
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { status: 200, headers: corsHeaders })
+    return new Response('ok', { status: 200, headers: CORS })
   }
 
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ valid: false, error: 'Method not allowed' }), {
-      status: 405, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      status: 405, headers: { ...CORS, 'Content-Type': 'application/json' }
     })
   }
 
@@ -38,7 +51,7 @@ serve(async (req) => {
   if (entry && now < entry.resetAt) {
     if (entry.count >= MAX_ATTEMPTS) {
       return new Response(JSON.stringify({ valid: false, error: 'Too many attempts. Try again in 5 minutes.' }), {
-        status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        status: 429, headers: { ...CORS, 'Content-Type': 'application/json' }
       })
     }
     entry.count++;
@@ -51,14 +64,14 @@ serve(async (req) => {
     body = await req.json();
   } catch {
     return new Response(JSON.stringify({ valid: false }), {
-      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' }
     })
   }
 
   const { pin } = body;
   if (!pin || typeof pin !== 'string' || pin.length > 20) {
     return new Response(JSON.stringify({ valid: false }), {
-      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' }
     })
   }
 
@@ -67,7 +80,7 @@ serve(async (req) => {
   if (!expectedPin) {
     console.error('ADMIN_SECRET_PIN secret is not set');
     return new Response(JSON.stringify({ valid: false, error: 'Server misconfiguration' }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' }
     })
   }
 
@@ -77,6 +90,6 @@ serve(async (req) => {
   if (valid) attempts.delete(ip);
 
   return new Response(JSON.stringify({ valid }), {
-    status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    status: 200, headers: { ...CORS, 'Content-Type': 'application/json' }
   })
 })

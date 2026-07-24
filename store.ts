@@ -1572,23 +1572,31 @@ export const usePharmaviaStore = create<PharmaviaState>()(
           const refill = state.refillRequests.find(r => r.id === id);
           const pharmacy = refill ? state.pharmacies.find(p => p.id === refill.pharmacyId) : null;
           if (pharmacy?.webhookUrl && refill) {
-            const payload = {
-              event: status,
-              refillId: refill.id,
-              medicationName: refill.medicationName,
-              dosage: refill.dosage || '',
-              patientName: refill.patientName,
-              pharmacyId: refill.pharmacyId,
-              fulfillmentType: refill.fulfillmentType || 'PICKUP',
-              timestamp: Date.now()
-            };
-            // Non-blocking webhook — for production use a Supabase Edge Function instead
-            fetch(pharmacy.webhookUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-            }).catch(e => console.warn('[PharmaVia] Webhook delivery failed:', e));
-          }
+            // Validate webhook URL — must be HTTPS to prevent SSRF and mixed-content issues
+            let safeWebhook: string | null = null;
+            try {
+              const parsed = new URL(pharmacy.webhookUrl);
+              if (parsed.protocol === 'https:') safeWebhook = parsed.href;
+            } catch { /* invalid URL — skip */ }
+
+            if (safeWebhook) {
+              const payload = {
+                event: status,
+                refillId: refill.id,
+                medicationName: refill.medicationName,
+                dosage: refill.dosage || '',
+                patientName: refill.patientName,
+                pharmacyId: refill.pharmacyId,
+                fulfillmentType: refill.fulfillmentType || 'PICKUP',
+                timestamp: Date.now()
+              };
+              // Non-blocking webhook — for production use a Supabase Edge Function instead
+              fetch(safeWebhook, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+              }).catch(e => console.warn('[PharmaVia] Webhook delivery failed:', e));
+            }
         }
         // Notify patient at every status transition
         {

@@ -8,7 +8,7 @@ This document outlines the critical steps and considerations for launching Pharm
 - [ ] **Privacy Policy Review**: Have a legal expert review the `data/legalContent.ts` to ensure it accurately describes the processing of health data.
 - [ ] **DPIA (Data Protection Impact Assessment)**: Conduct a DPIA. Processing health data at scale for monitoring purposes typically triggers this requirement under Italian Garante rules.
 - [ ] **Appointment of DPO**: Verify if the scale of processing health data requires the appointment of a Data Protection Officer (DPO).
-- [ ] **Admin Security PIN**: Set a strong `VITE_ADMIN_SECRET_PIN` in your environment variables to protect the administrative access point.
+- [ ] **Admin Security PIN**: Set a strong `ADMIN_SECRET_PIN` in Supabase Dashboard → Settings → Edge Function Secrets to protect the administrative access point. **Never** expose this as a `VITE_` environment variable, which would leak it into the client bundle.
 - [ ] **Supabase RLS Activation**: Manually verify in the Supabase Dashboard that RLS is enabled for *all* tables mentioned in Section 3.
 
 ## 2. Health Data Specifics (Italy)
