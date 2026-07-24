@@ -8,7 +8,8 @@ import {
   LayoutDashboard, Check, Navigation,
   RefreshCw, LayoutGrid, List, Power, RotateCcw, ShieldAlert,
   BarChart3, PieChart as PieIcon, TrendingUp, Filter, Activity,
-  Mail, Clock, AlertCircle, Building2, CreditCard, ChevronDown
+  Mail, Clock, AlertCircle, Building2, CreditCard, ChevronDown,
+  Settings, Truck, FileText, Link2, Globe, Download
 } from 'lucide-react';
 import { PharmacyProfile, UserRole, DoseStatus } from '../types';
 import { supabase } from '../supabaseClient';
@@ -53,7 +54,7 @@ const AdminDashboard: React.FC = () => {
     refillRequests, doses, patientLicenses, hubRequests
   } = usePharmaviaStore();
   
-  const [activeTab, setActiveTab] = useState<'active' | 'archive' | 'users' | 'map' | 'diagnostics'>('active');
+  const [activeTab, setActiveTab] = useState<'active' | 'archive' | 'users' | 'map' | 'diagnostics' | 'hub-config'>('active');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [showModal, setShowModal] = useState(false);
   const [editingPh, setEditingPh] = useState<PharmacyProfile | null>(null);
@@ -62,7 +63,16 @@ const AdminDashboard: React.FC = () => {
   const [success, setSuccess] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'patients' | 'caregivers' | 'admins' | 'invited'>('all');
-  
+  // User direct-edit (admin only)
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editUserForm, setEditUserForm] = useState({ name: '', phone: '', taxCode: '', role: '' });
+  const [isSavingUser, setIsSavingUser] = useState(false);
+  const [userEditError, setUserEditError] = useState('');
+  // Hub integration forms
+  const [hubIntForms, setHubIntForms] = useState<Record<string, { webhookUrl: string; supportsDelivery: boolean; deliveryRadius: number }>>({});
+  const [savingHubId, setSavingHubId] = useState<string | null>(null);
+  const [webhookTestId, setWebhookTestId] = useState<string | null>(null);
+  const [webhookResults, setWebhookResults] = useState<Record<string, 'ok' | 'err'>>({});
   // Analytics Selector
   const [selectedPhId, setSelectedPhId] = useState<string>('global');
   
@@ -149,8 +159,10 @@ const AdminDashboard: React.FC = () => {
     const targetHubRequests = isGlobal ? hubRequests : hubRequests.filter(r => r.pharmacyId === selectedPhId);
 
     const taken = targetDoses.filter(d => d.status === DoseStatus.TAKEN).length;
+    const completedDoses = targetDoses.filter(d => d.status === DoseStatus.TAKEN || d.status === DoseStatus.MISSED).length;
     const totalD = targetDoses.length;
-    const adherence = totalD > 0 ? Math.round((taken / totalD) * 100) : 100;
+    // Adherence = taken / all generated doses (matches in-app formula)
+    const adherence = totalD > 0 ? Math.round((taken / totalD) * 100) : null;
 
     return {
       totalUsers: targetUsers.length,
@@ -190,7 +202,7 @@ const AdminDashboard: React.FC = () => {
       const hubRefills = refillRequests.filter(r => r.pharmacyId === hub.id);
       const hubDoses = doses.filter(d => hubUsers.some(u => u.id === d.patientId));
       const taken = hubDoses.filter(d => d.status === DoseStatus.TAKEN).length;
-      const adherence = hubDoses.length > 0 ? Math.round((taken / hubDoses.length) * 100) : 100;
+      const adherence = hubDoses.length > 0 ? Math.round((taken / hubDoses.length) * 100) : null;
       const invited = hubUsers.filter(u => u.registrationStatus === 'invited').length;
       return {
         id: hub.id,
@@ -207,6 +219,133 @@ const AdminDashboard: React.FC = () => {
   }, [activeHubs, patientLicenses, registeredUsers, refillRequests, doses]);
 
   const COLORS = ['#10B981', '#3B82F6', '#F59E0B', '#F97316', '#8B5CF6', '#EF4444'];
+
+  // Populate hub integration forms when entering hub-config tab
+  useEffect(() => {
+    if (activeTab !== 'hub-config') return;
+    const init: Record<string, { webhookUrl: string; supportsDelivery: boolean; deliveryRadius: number }> = {};
+    activeHubs.forEach(h => {
+      if (!hubIntForms[h.id]) {
+        init[h.id] = { webhookUrl: h.webhookUrl || '', supportsDelivery: h.supportsDelivery || false, deliveryRadius: h.deliveryRadius || 5 };
+      }
+    });
+    if (Object.keys(init).length) setHubIntForms(f => ({ ...f, ...init }));
+  }, [activeTab, activeHubs]);
+
+  const handleSaveHubIntegration = async (hubId: string) => {
+    setSavingHubId(hubId);
+    const f = hubIntForms[hubId];
+    await updatePharmacy(hubId, { webhookUrl: f.webhookUrl || undefined, supportsDelivery: f.supportsDelivery, deliveryRadius: f.deliveryRadius });
+    setSavingHubId(null);
+  };
+
+  const handleTestWebhook = async (hubId: string) => {
+    const url = hubIntForms[hubId]?.webhookUrl;
+    if (!url) return;
+    setWebhookTestId(hubId);
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'ping', source: 'pharmavia', timestamp: Date.now() }) });
+      setWebhookResults(r => ({ ...r, [hubId]: res.ok ? 'ok' : 'err' }));
+    } catch { setWebhookResults(r => ({ ...r, [hubId]: 'err' })); }
+    setWebhookTestId(null);
+  };
+
+  const handleSaveUser = async () => {
+    if (!editingUserId) return;
+    setIsSavingUser(true); setUserEditError('');
+    const { error } = await supabase.from('profiles').update({
+      name: editUserForm.name.trim() || null,
+      phone: editUserForm.phone.trim() || null,
+      tax_code: editUserForm.taxCode.trim().toUpperCase() || null,
+      role: editUserForm.role,
+    }).eq('id', editingUserId);
+    setIsSavingUser(false);
+    if (error) { setUserEditError(error.message); return; }
+    await fetchInitialData(true);
+    setEditingUserId(null);
+  };
+
+  const exportNetworkPDF = async () => {
+    const { jsPDF } = await import('jspdf');
+    const { default: autoTable } = await import('jspdf-autotable');
+    const { format: fmt } = await import('date-fns');
+    const { it: locale } = await import('date-fns/locale/it');
+    const PW = 210, PH = 297, ML = 14, CW = 182, HDRH = 22, BOT = 16;
+    const EME: [number,number,number] = [16,185,129];
+    const DARK: [number,number,number] = [30,41,59];
+    const MUTE: [number,number,number] = [148,163,184];
+    const LINE: [number,number,number] = [226,232,240];
+    const WHT: [number,number,number] = [255,255,255];
+    const ALTB: [number,number,number] = [248,250,252];
+    const now = new Date();
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const drawHdr = (p: number, t: number) => {
+      doc.setFillColor(...EME); doc.rect(0,0,PW,HDRH-2,'F');
+      doc.setFillColor(12,160,110); doc.rect(0,HDRH-2,PW,2,'F');
+      doc.setFontSize(9); doc.setFont('helvetica','bold'); doc.setTextColor(...WHT);
+      doc.text('NETWORK ANALYTICS REPORT', ML, 11);
+      doc.setFontSize(6.5); doc.setFont('helvetica','normal'); doc.setTextColor(200,240,220);
+      doc.text('Sistema di Gestione PharmaVia — Uso Riservato', ML, 17);
+      doc.setFontSize(9); doc.setFont('helvetica','bold'); doc.setTextColor(...WHT);
+      doc.text('PharmaVia', PW-ML, 11, { align:'right' });
+      doc.setFontSize(6.5); doc.setFont('helvetica','normal'); doc.setTextColor(200,240,220);
+      doc.text('Pag. '+p+' / '+t, PW-ML, 17, { align:'right' });
+    };
+    const drawFtr = () => {
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(ML,PH-9,PW-ML,PH-9);
+      doc.setFontSize(6); doc.setFont('helvetica','normal'); doc.setTextColor(...MUTE);
+      doc.text('PharmaVia — Report Riservato. Documento generato automaticamente dal sistema.', PW/2, PH-6, { align:'center' });
+    };
+    drawHdr(1,1);
+    // Summary block
+    const sy = HDRH+4;
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.35);
+    doc.rect(ML,sy,CW,28,'S');
+    doc.setFillColor(...EME); doc.rect(ML,sy,2.5,28,'F');
+    doc.setFontSize(7); doc.setFont('helvetica','bold'); doc.setTextColor(...EME);
+    doc.text('RIEPILOGO NETWORK', ML+5, sy+5);
+    doc.setFontSize(6); doc.setFont('helvetica','italic'); doc.setTextColor(...MUTE);
+    doc.text('Generato: '+fmt(now, 'dd MMMM yyyy HH:mm', { locale }), PW-ML, sy+5, { align:'right' });
+    const summaryItems = [
+      { label:'Hub Attivi', value: String(activeHubs.length) },
+      { label:'Pazienti Totali', value: String(registeredUsers.filter(u=>u.role==='HUB_PATIENT'||u.role==='BASE_PATIENT').length) },
+      { label:'Licenze Usate', value: String(patientLicenses.length)+' / '+String(activeHubs.reduce((a,h)=>a+(h.totalLicenses||0),0)) },
+      { label:'Refill Totali', value: String(refillRequests.length) },
+    ];
+    const sw4 = CW/4;
+    summaryItems.forEach((s,i) => {
+      const sx = ML+5+i*sw4;
+      doc.setFontSize(14); doc.setFont('helvetica','bold'); doc.setTextColor(...DARK);
+      doc.text(s.value, sx, sy+17);
+      doc.setFontSize(6); doc.setFont('helvetica','normal'); doc.setTextColor(...MUTE);
+      doc.text(s.label.toUpperCase(), sx, sy+23);
+    });
+    let y = sy+34;
+    // Per-hub table
+    autoTable(doc, {
+      startY: y,
+      head: [['Hub / Farmacia', 'Indirizzo', 'Licenze', 'Pazienti Attivi', 'Refill', 'Aderenza', 'Stato']],
+      body: perHubBreakdown.map(h => [
+        h.name,
+        activeHubs.find(p=>p.id===h.id)?.address||'—',
+        h.usedLicenses+' / '+h.totalLicenses,
+        h.activePatients,
+        h.refills,
+        h.adherence !== null ? h.adherence+'%' : 'N/D',
+        h.status==='suspended'?'Sospeso':'Attivo',
+      ]),
+      theme:'striped',
+      margin:{ top:HDRH+4, left:ML, right:ML, bottom:BOT },
+      headStyles:{ fillColor:DARK, textColor:WHT, fontSize:7, fontStyle:'bold', cellPadding:2.5 },
+      bodyStyles:{ fontSize:7.5, cellPadding:2.5, textColor:DARK },
+      alternateRowStyles:{ fillColor:ALTB },
+      columnStyles:{ 0:{cellWidth:35,fontStyle:'bold'}, 1:{cellWidth:45}, 2:{cellWidth:20,halign:'center'}, 3:{cellWidth:22,halign:'center'}, 4:{cellWidth:14,halign:'center'}, 5:{cellWidth:18,halign:'center'}, 6:{cellWidth:20,halign:'center'} },
+    });
+    // Refill detail per hub
+    const np = doc.getNumberOfPages();
+    for (let p=1;p<=np;p++) { doc.setPage(p); drawHdr(p,np); drawFtr(); }
+    doc.save('pharmavia_network_report_'+fmt(now,'yyyyMMdd')+'.pdf');
+  };
 
   const handleAction = async () => {
     setError(''); setSuccess('');
@@ -281,6 +420,7 @@ const AdminDashboard: React.FC = () => {
         <nav className="flex-1 space-y-1.5">
           <SidebarItem icon={LayoutDashboard} label="Network Hubs" active={activeTab === 'active'} onClick={() => setActiveTab('active')} count={activeHubs.length} />
           <SidebarItem icon={Users} label="Account Globali" active={activeTab === 'users'} onClick={() => setActiveTab('users')} count={registeredUsers?.length || 0} />
+          <SidebarItem icon={Settings} label="Hub Config" active={activeTab === 'hub-config'} onClick={() => setActiveTab('hub-config')} />
           <SidebarItem icon={MapIcon} label="Geolocalizzazione" active={activeTab === 'map'} onClick={() => setActiveTab('map')} />
           <SidebarItem icon={Archive} label="Cestino Partner" active={activeTab === 'archive'} onClick={() => setActiveTab('archive')} count={archivedHubs.length} />
           <SidebarItem icon={BarChart3} label="Diagnostics & Reports" active={activeTab === 'diagnostics'} onClick={() => setActiveTab('diagnostics')} />
@@ -291,7 +431,7 @@ const AdminDashboard: React.FC = () => {
       <main className="flex-1 overflow-y-auto bg-brand-light no-scrollbar relative">
         <header className="sticky top-0 z-[50] bg-white border-b border-slate-200 px-8 py-6 flex justify-between items-center shadow-sm">
            <div>
-              <h1 className="text-2xl font-display font-extrabold text-brand-dark">{activeTab === 'diagnostics' ? 'System Analytics' : activeTab === 'map' ? 'Global Nodes' : activeTab === 'users' ? 'Identità' : activeTab === 'active' ? 'Network Hubs' : 'Cestino'}</h1>
+              <h1 className="text-2xl font-display font-extrabold text-brand-dark">{activeTab === 'diagnostics' ? 'System Analytics' : activeTab === 'map' ? 'Global Nodes' : activeTab === 'users' ? 'Identità' : activeTab === 'active' ? 'Network Hubs' : activeTab === 'hub-config' ? 'Hub Configuration' : 'Cestino'}</h1>
               <p className="text-[11px] font-bold uppercase text-slate-400 mt-0.5 tracking-wider">Master Control Panel • Realtime Sync</p>
            </div>
            <div className="flex items-center space-x-4">
@@ -303,6 +443,9 @@ const AdminDashboard: React.FC = () => {
               )}
               {activeTab === 'active' && (
                 <button onClick={() => { resetForm(); setShowModal(true); }} className="px-6 py-3 bg-brand-primary text-white rounded-xl font-bold text-[13px] uppercase tracking-wider shadow-lg shadow-brand-primary/20 flex items-center space-x-2 hover:bg-brand-primary/90 active:scale-95 transition-all"><Plus size={18} strokeWidth={2.5} /><span>Provisioning</span></button>
+              )}
+              {activeTab === 'diagnostics' && (
+                <button onClick={exportNetworkPDF} className="px-5 py-3 border border-slate-200 bg-white text-slate-600 rounded-xl font-bold text-[12px] uppercase tracking-wider flex items-center space-x-2 hover:bg-slate-50 transition-all shadow-sm"><Download size={16}/><span>Export PDF</span></button>
               )}
            </div>
         </header>
@@ -334,7 +477,7 @@ const AdminDashboard: React.FC = () => {
                </div>
                {/* Row 2 — 4 stat cards */}
                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <StatCard icon={Activity} label="Aderenza Media" value={`${stats.adherence}%`} color="blue" />
+                  <StatCard icon={Activity} label="Aderenza Media" value={stats.adherence !== null ? `${stats.adherence}%` : 'N/D'} color="blue" />
                   <StatCard icon={Zap} label="Volume Refill" value={stats.refillsTotal} color="emerald" />
                   <StatCard icon={Building2} label="Hub Attivi" value={`${stats.activeHubs}/${activeHubs.length}`} color="emerald" />
                   <StatCard icon={ShieldAlert} label="Account Sospesi" value={stats.suspendedCount} color="amber" />
@@ -437,7 +580,7 @@ const AdminDashboard: React.FC = () => {
                              </td>
                              <td className="px-6 py-3 text-center font-bold text-sm text-slate-700">{hub.refills}</td>
                              <td className="px-6 py-3 text-center">
-                               <span className={`font-bold text-sm ${hub.adherence >= 80 ? 'text-emerald-600' : hub.adherence >= 60 ? 'text-amber-500' : 'text-rose-500'}`}>{hub.adherence}%</span>
+                               <span className={`font-bold text-sm ${hub.adherence === null ? 'text-slate-300' : hub.adherence >= 80 ? 'text-emerald-600' : hub.adherence >= 60 ? 'text-amber-500' : 'text-rose-500'}`}>{hub.adherence !== null ? hub.adherence+'%' : 'N/D'}</span>
                              </td>
                              <td className="px-6 py-3 text-center">
                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${hub.status === 'suspended' ? 'bg-brand-warning/10 text-brand-warning' : 'bg-emerald-50 text-emerald-600'}`}>{hub.status === 'suspended' ? 'Sospeso' : 'Attivo'}</span>
@@ -576,7 +719,13 @@ const AdminDashboard: React.FC = () => {
                                   </td>
                                   <td className="px-6 py-4 text-center">{statusBadge}</td>
                                   <td className="px-6 py-4 text-right">
+                                    <div className="flex items-center justify-end space-x-2">
+                                    <button
+                                      onClick={() => { setEditingUserId(u.id); setEditUserForm({ name: u.name||'', phone: u.phone||'', taxCode: (u as any).taxCode||'', role: u.role }); setUserEditError(''); }}
+                                      className="px-3 py-2 bg-slate-50 border border-slate-200 text-slate-400 rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-brand-primary/10 hover:text-brand-primary transition-all active:scale-95"
+                                    ><Edit2 size={14} /></button>
                                     <button onClick={() => suspendUser(u.id, u.status !== 'suspended')} className={`px-4 py-2 rounded-lg transition-all font-bold text-[10px] uppercase tracking-wider ${u.status === 'suspended' ? 'bg-brand-primary text-white shadow-sm' : 'bg-brand-warning/10 text-brand-warning border border-brand-warning/20'}`}>{u.status === 'suspended' ? 'Riattiva' : 'Sospendi'}</button>
+                                    </div>
                                   </td>
                              </tr>
                            );
@@ -591,6 +740,88 @@ const AdminDashboard: React.FC = () => {
             <div className="h-[600px] rounded-xl overflow-hidden border border-slate-200 shadow-sm relative bg-slate-50">
                <div id="master-map" className="h-full w-full" />
                <button onClick={() => fetchInitialData()} className="absolute bottom-6 right-6 z-[1000] p-3 bg-brand-primary text-white rounded-xl shadow-lg hover:bg-brand-primary/90 active:scale-90 transition-all"><RefreshCw size={20} /></button>
+            </div>
+          )}
+
+          {activeTab === 'hub-config' && (
+            <div className="space-y-6 animate-in fade-in duration-500">
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-[11px] font-bold text-amber-700 flex items-center space-x-3">
+                <ShieldAlert size={16} className="shrink-0" />
+                <span>Sezione tecnica riservata al Super Admin. Configura integrazioni, webhook gestionali e consegne per ciascun hub partner.</span>
+              </div>
+              {activeHubs.map(hub => {
+                const f = hubIntForms[hub.id] || { webhookUrl: '', supportsDelivery: false, deliveryRadius: 5 };
+                const wRes = webhookResults[hub.id];
+                return (
+                  <div key={hub.id} className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                    <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                      <div className="flex items-center space-x-3">
+                        <div className="w-9 h-9 bg-brand-primary/10 text-brand-primary rounded-xl flex items-center justify-center font-black text-lg">{hub.name.charAt(0)}</div>
+                        <div>
+                          <p className="font-display font-extrabold text-brand-dark">{hub.name}</p>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">{hub.address}</p>
+                        </div>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase ${hub.status === 'suspended' ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>{hub.status === 'suspended' ? 'Sospeso' : 'Attivo'}</span>
+                    </div>
+                    <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+                      <div className="space-y-4">
+                        <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center space-x-2"><Truck size={13}/><span>Consegne a Domicilio</span></h4>
+                        <label className="flex items-center justify-between cursor-pointer">
+                          <div>
+                            <p className="text-sm font-bold text-brand-dark">Supporta Consegne</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">Abilita richieste di consegna per questo hub</p>
+                          </div>
+                          <button
+                            onClick={() => setHubIntForms(prev => ({ ...prev, [hub.id]: { ...f, supportsDelivery: !f.supportsDelivery } }))}
+                            className={`relative w-12 h-6 rounded-full transition-all ${f.supportsDelivery ? 'bg-brand-primary' : 'bg-slate-200'}`}
+                          >
+                            <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${f.supportsDelivery ? 'left-7' : 'left-1'}`} />
+                          </button>
+                        </label>
+                        {f.supportsDelivery && (
+                          <div className="space-y-1.5">
+                            <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Raggio di Consegna (km)</label>
+                            <input type="number" min="1" max="100" value={f.deliveryRadius}
+                              onChange={e => setHubIntForms(prev => ({ ...prev, [hub.id]: { ...f, deliveryRadius: Number(e.target.value) } }))}
+                              className="w-full p-3 border border-slate-200 rounded-xl text-sm font-bold outline-none focus:border-brand-primary bg-slate-50"
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div className="space-y-4">
+                        <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center space-x-2"><Link2 size={13}/><span>Integrazione Webhook</span></h4>
+                        <div className="space-y-1.5">
+                          <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">URL Webhook Gestionale</label>
+                          <input type="url" placeholder="https://gestionale.farmacia.it/webhook"
+                            value={f.webhookUrl}
+                            onChange={e => setHubIntForms(prev => ({ ...prev, [hub.id]: { ...f, webhookUrl: e.target.value } }))}
+                            className="w-full p-3 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:border-brand-primary bg-slate-50"
+                          />
+                          <p className="text-[9px] text-slate-400">POST JSON inviato ad ogni cambio di stato refill.</p>
+                        </div>
+                        {f.webhookUrl && (
+                          <button onClick={() => handleTestWebhook(hub.id)} disabled={webhookTestId === hub.id}
+                            className={`px-4 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center space-x-2 transition-all border ${wRes === 'ok' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : wRes === 'err' ? 'bg-rose-50 text-rose-500 border-rose-200' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}
+                          >
+                            {webhookTestId === hub.id ? <Loader2 size={12} className="animate-spin"/> : <Zap size={12}/>}
+                            <span>{wRes === 'ok' ? 'OK ✓' : wRes === 'err' ? 'Fallito ✗' : 'Testa Webhook'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="px-6 pb-5 border-t border-slate-100 pt-4">
+                      <button onClick={() => handleSaveHubIntegration(hub.id)} disabled={savingHubId === hub.id}
+                        className="px-6 py-3 bg-brand-primary text-white rounded-xl font-bold text-[12px] uppercase tracking-wider flex items-center space-x-2 hover:bg-brand-primary/90 disabled:opacity-50 active:scale-95 transition-all"
+                      >
+                        {savingHubId === hub.id ? <Loader2 size={14} className="animate-spin"/> : <Check size={14}/>}
+                        <span>Salva Configurazione</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {activeHubs.length === 0 && <div className="py-32 text-center opacity-20 font-display font-extrabold text-2xl italic text-slate-300">Nessun Hub Attivo</div>}
             </div>
           )}
 
@@ -776,6 +1007,58 @@ const HoursEditor: React.FC<{ value: string; onChange: (v: string) => void }> = 
           </div>
         );
       })}
+
+      {/* ── User Edit Modal ──────────────────────────────────────────────── */}
+      {editingUserId && (() => {
+        const u = registeredUsers.find(x => x.id === editingUserId);
+        if (!u) return null;
+        return (
+          <div className="fixed inset-0 z-[200] bg-brand-dark/80 flex items-center justify-center p-8 backdrop-blur-md animate-in zoom-in duration-200">
+            <div className="w-full max-w-md bg-white rounded-2xl p-8 border border-slate-200 space-y-6 shadow-2xl">
+              <div className="flex justify-between items-start">
+                <div>
+                  <h3 className="text-xl font-display font-extrabold text-brand-dark">Modifica Utente</h3>
+                  <p className="text-[11px] font-bold text-brand-primary uppercase mt-0.5 tracking-wider">{u.email}</p>
+                </div>
+                <button onClick={() => setEditingUserId(null)} className="p-2 bg-slate-50 rounded-full text-slate-400 hover:bg-slate-100"><X size={20}/></button>
+              </div>
+              {userEditError && <div className="p-3 bg-rose-50 border border-rose-200 text-rose-600 rounded-xl text-[11px] font-bold">{userEditError}</div>}
+              <div className="space-y-4">
+                {[
+                  { label: 'Nome e Cognome', field: 'name' as const, type: 'text', extra: '' },
+                  { label: 'Telefono', field: 'phone' as const, type: 'tel', extra: '' },
+                  { label: 'Codice Fiscale', field: 'taxCode' as const, type: 'text', extra: 'font-mono tracking-widest' },
+                ].map(({ label, field, type, extra }) => (
+                  <div key={field} className="space-y-1.5">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">{label}</label>
+                    <input type={type} value={editUserForm[field]}
+                      onChange={e => setEditUserForm(f => ({ ...f, [field]: field === 'taxCode' ? e.target.value.toUpperCase() : e.target.value }))}
+                      className={`w-full p-3.5 rounded-xl border border-slate-200 outline-none focus:border-brand-primary font-semibold text-sm bg-slate-50 ${extra}`} />
+                  </div>
+                ))}
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Ruolo</label>
+                  <select value={editUserForm.role} onChange={e => setEditUserForm(f => ({...f, role: e.target.value}))}
+                    className="w-full p-3.5 rounded-xl border border-slate-200 outline-none focus:border-brand-primary font-semibold text-sm bg-slate-50">
+                    <option value="BASE_PATIENT">BASE_PATIENT</option>
+                    <option value="HUB_PATIENT">HUB_PATIENT</option>
+                    <option value="CAREGIVER">CAREGIVER</option>
+                    <option value="PHARMACY_ADMIN">PHARMACY_ADMIN</option>
+                    <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                  </select>
+                  <p className="text-[9px] text-amber-600 px-1 font-bold">⚠ Il cambio di ruolo è immediato e cambia i permessi dell'utente.</p>
+                </div>
+              </div>
+              <button onClick={handleSaveUser} disabled={isSavingUser}
+                className="w-full py-3.5 bg-brand-primary text-white rounded-xl font-bold text-[12px] uppercase tracking-wider flex items-center justify-center space-x-2 disabled:opacity-50 active:scale-95 transition-all"
+              >
+                {isSavingUser ? <Loader2 size={16} className="animate-spin"/> : <Check size={16}/>}
+                <span>Salva Modifiche</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
