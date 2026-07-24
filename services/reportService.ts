@@ -172,11 +172,11 @@ function drawPatient(doc: jsPDF, patient: UserProfile, now: Date, period: string
   // Box outline
   setC(doc, 'draw', LINE);
   doc.setLineWidth(0.35);
-  doc.rect(ML, sy, CW, 28, 'S');
+  doc.rect(ML, sy, CW, 32, 'S');
 
   // Emerald left tab
   setC(doc, 'fill', EME);
-  doc.rect(ML, sy, 2.5, 28, 'F');
+  doc.rect(ML, sy, 2.5, 32, 'F');
 
   // Title
   doc.setFontSize(6.5);
@@ -242,34 +242,15 @@ function drawPatient(doc: jsPDF, patient: UserProfile, now: Date, period: string
     doc.addImage(logoB64, 'PNG', lx, ly, lw, lh);
   }
 
-  return sy + 33;
+  return sy + 37;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Vital helpers (labels only – no colour coding)
+// Vital helpers
 // ─────────────────────────────────────────────────────────────────────────────
 function parseBP(v: VitalRecord): { sys: number; dia: number } | null {
   const dia = parseFloat((v.unit || '').split('/')[1] ?? '');
   return isNaN(dia) ? null : { sys: v.value, dia };
-}
-function bpLabel(s: number, d: number): string {
-  if (s < 120 && d < 80)  return 'Ottimale';
-  if (s < 130 && d < 80)  return 'Normale';
-  if (s < 140 || d < 90)  return 'Alto-normale';
-  if (s < 160 || d < 100) return 'Ipertensione grado 1';
-  return 'Ipertensione grado 2+';
-}
-function glucoseLabel(v: number): string {
-  if (v < 70)   return 'Ipoglicemia  (<70)';
-  if (v <= 100) return 'Normale  (70-100)';
-  if (v <= 125) return 'Pre-diabete  (101-125)';
-  return 'Iperglicemia  (≥126)';
-}
-function tempLabel(v: number): string {
-  if (v < 36.1)  return 'Ipotermia  (<36.1)';
-  if (v <= 37.2) return 'Normale  (36.1-37.2)';
-  if (v <= 37.5) return 'Subfebbre  (37.3-37.5)';
-  return 'Febbre  (>37.5)';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -362,15 +343,17 @@ export const generateHealthReport = async (
     // Le dosi SCHEDULED (future/non ancora processate) non abbassano la percentuale
     autoTable(doc, {
       startY: y,
-      head: [['Farmaco', 'Dosaggio', 'Dosi completate', 'Assunte', 'Saltate', 'Pianificate', 'Aderenza %']],
+      head: [['Farmaco', 'Dosaggio', 'Totale', 'Assunte', 'Saltate', 'Pianificate', 'Aderenza %']],
       body: reportMeds.map(med => {
         const md        = pDoses.filter(d => d.medicationId === med.id);
-        const completed = md.filter(d => d.status === DoseStatus.TAKEN || d.status === DoseStatus.MISSED);
-        const taken     = completed.filter(d => d.status === DoseStatus.TAKEN).length;
-        const missed    = completed.filter(d => d.status === DoseStatus.MISSED).length;
-        const sched     = md.filter(d => d.status === DoseStatus.SCHEDULED).length;
-        const pct       = completed.length > 0 ? Math.round((taken / completed.length) * 100) : null;
-        return [med.name, med.dosage, completed.length, taken, missed, sched, pct !== null ? pct + '%' : 'N/D'];
+        // Match in-app calculation: denominator = ALL dose records (any status)
+        // SCHEDULED doses (future/not yet processed) correctly dilute the percentage
+        const taken  = md.filter(d => d.status === DoseStatus.TAKEN).length;
+        const missed = md.filter(d => d.status === DoseStatus.MISSED).length;
+        const sched  = md.filter(d => d.status === DoseStatus.SCHEDULED).length;
+        const total  = md.length;
+        const pct    = total > 0 ? Math.round((taken / total) * 100) : null;
+        return [med.name, med.dosage, total, taken, missed, sched, pct !== null ? pct + '%' : 'N/D'];
       }),
       theme: 'striped',
       margin: { top: HDRH + 4, left: ML, right: ML, bottom: BOT },
@@ -478,18 +461,19 @@ export const generateHealthReport = async (
         y += 9; continue;
       }
 
-      // Latest value inline summary (no overlapping badge)
+      // Latest value inline summary
       const latest = recs[0];
       let latestStr = '';
+      const latestDate = format(new Date(latest.timestamp), 'dd/MM/yyyy HH:mm');
       if (vd.type === VitalType.PRESSURE) {
         const bp = parseBP(latest);
-        latestStr = bp ? 'Ultima rilevazione: ' + bp.sys + ' / ' + bp.dia + ' mmHg  (' + bpLabel(bp.sys, bp.dia) + ')' : '';
+        latestStr = bp ? 'Ultima rilevazione: ' + bp.sys + ' / ' + bp.dia + ' mmHg  (' + latestDate + ')' : '';
       } else if (vd.type === VitalType.GLUCOSE) {
-        latestStr = 'Ultima rilevazione: ' + latest.value + ' mg/dL  (' + glucoseLabel(latest.value) + ')';
+        latestStr = 'Ultima rilevazione: ' + latest.value + ' mg/dL  (' + latestDate + ')';
       } else if (vd.type === VitalType.WEIGHT) {
-        latestStr = 'Ultima rilevazione: ' + latest.value + ' kg  (' + format(new Date(latest.timestamp), 'dd/MM/yyyy') + ')';
+        latestStr = 'Ultima rilevazione: ' + latest.value + ' kg  (' + latestDate + ')';
       } else {
-        latestStr = 'Ultima rilevazione: ' + latest.value + ' °C  (' + tempLabel(latest.value) + ')';
+        latestStr = 'Ultima rilevazione: ' + latest.value + ' °C  (' + latestDate + ')';
       }
 
       if (latestStr) {
@@ -506,17 +490,16 @@ export const generateHealthReport = async (
         const t = format(new Date(v.timestamp), 'HH:mm');
         if (vd.type === VitalType.PRESSURE) {
           const bp = parseBP(v);
-          if (!bp) return [d, t, v.value + ' mmHg', '—'];
-          return [d, t, bp.sys + ' / ' + bp.dia + ' mmHg', bpLabel(bp.sys, bp.dia)];
+          return [d, t, bp ? bp.sys + ' / ' + bp.dia + ' mmHg' : v.value + ' mmHg'];
         }
-        if (vd.type === VitalType.GLUCOSE) return [d, t, v.value + ' mg/dL', glucoseLabel(v.value)];
-        if (vd.type === VitalType.WEIGHT)  return [d, t, v.value + ' kg', '—'];
-        return [d, t, v.value + ' °C', tempLabel(v.value)];
+        if (vd.type === VitalType.GLUCOSE) return [d, t, v.value + ' mg/dL'];
+        if (vd.type === VitalType.WEIGHT)  return [d, t, v.value + ' kg'];
+        return [d, t, v.value + ' °C'];
       });
 
       autoTable(doc, {
         startY: y,
-        head: [['Data', 'Ora', 'Valore', 'Valutazione clinica']],
+        head: [['Data', 'Ora', 'Valore']],
         body: tRows,
         theme: 'striped',
         margin: { top: HDRH + 4, left: ML, right: ML, bottom: BOT },
@@ -524,13 +507,12 @@ export const generateHealthReport = async (
           fillColor: DARK, textColor: WHT,
           fontSize: 7, fontStyle: 'bold', cellPadding: 2,
         },
-        bodyStyles: { fontSize: 7.5, cellPadding: 2, textColor: DARK },
+        bodyStyles: { fontSize: 8, cellPadding: 2.5, textColor: DARK },
         alternateRowStyles: { fillColor: ALTB },
         columnStyles: {
-          0: { cellWidth: 22 },
-          1: { cellWidth: 14 },
-          2: { cellWidth: 36, fontStyle: 'bold' },
-          3: { cellWidth: 110 },
+          0: { cellWidth: 26 },
+          1: { cellWidth: 16 },
+          2: { cellWidth: 50, fontStyle: 'bold' },
         },
       });
       y = cy(doc) + 4;

@@ -39,6 +39,8 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
   const [diastolicValue, setDiastolicValue] = useState('');
   // Tracks double-tap on a vital tile to open the add-value modal directly
   const doubleTapRef = useRef<{ time: number; typeId: VitalType | null }>({ time: 0, typeId: null });
+  // Guard: prevents double-submission when onMouseDown + onClick both fire on the save button
+  const savingRef = useRef(false);
   const [isExporting, setIsExporting] = useState(false);
 
   const speak = (text: string) => {
@@ -67,6 +69,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
   };
 
   const handleAdd = async () => {
+    if (savingRef.current) return;          // block double-tap
     if (!targetPatientId) return;
     if (isCaregiver && !connection?.permissions.edit) {
       setToast("Non hai il permesso di aggiungere dati", "error");
@@ -75,6 +78,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
     const isPressure = activeVitalType === VitalType.PRESSURE;
     if (isPressure ? (!systolicValue || !diastolicValue) : !inputValue) return;
 
+    savingRef.current = true;
     const unitMap: Record<VitalType, string> = {
       // Encode diastolic in the unit string so we can display 120/80 without a schema change
       [VitalType.PRESSURE]: `MMHG/${diastolicValue}`,
@@ -82,17 +86,21 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
       [VitalType.WEIGHT]: 'KG',
       [VitalType.TEMP]: '°C'
     };
-    await addVital({
-      patientId: targetPatientId,
-      type: activeVitalType,
-      // Normalize comma decimal separator (Italian locale) before parsing
-      value: parseFloat((isPressure ? systolicValue : inputValue).replace(',', '.')),
-      unit: unitMap[activeVitalType]
-    });
-    setInputValue('');
-    setSystolicValue('');
-    setDiastolicValue('');
-    setShowInput(false);
+    try {
+      await addVital({
+        patientId: targetPatientId,
+        type: activeVitalType,
+        // Normalize comma decimal separator (Italian locale) before parsing
+        value: parseFloat((isPressure ? systolicValue : inputValue).replace(',', '.')),
+        unit: unitMap[activeVitalType]
+      });
+      setInputValue('');
+      setSystolicValue('');
+      setDiastolicValue('');
+      setShowInput(false);
+    } finally {
+      savingRef.current = false;
+    }
   };
 
   // Single tap → select tile; double tap → open add-value modal
