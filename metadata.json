@@ -3,10 +3,6 @@
   "description": "A comprehensive medication management app designed for patients and caregivers, featuring smart reminders, vitals tracking, and local pharmacy integration.",
   "requestFramePermissions": [
     "camera",
-    "microphone",
     "geolocation"
-  ],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]
 }

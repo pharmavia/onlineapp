@@ -80,7 +80,8 @@ interface PharmaviaState {
   deleteNotification: (id: string) => Promise<void>;
   clearNotifications: () => Promise<void>;
   login: (email: string, password?: string, isAdminPortal?: boolean) => Promise<{ success: boolean; role?: UserRole; mustChangePassword?: boolean; error?: string }>;
-  register: (role: UserRole, name: string, email: string, password: string, loyaltyCardNumber?: string, pairingCode?: string) => Promise<{ success: boolean; error?: string }>;
+  register: (role: UserRole, name: string, email: string, password: string, loyaltyCardNumber?: string, pairingCode?: string, taxCode?: string) => Promise<{ success: boolean; error?: string }>;
+  exportUserData: () => Promise<void>;
   updatePassword: (newPassword: string) => Promise<{ success: boolean; error?: string }>;
   updateAvatar: (url: string) => Promise<void>;
   showIntro: boolean;
@@ -1011,7 +1012,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         }
       },
 
-      register: async (role, name, email, password, loyaltyCardNumber, pairingCode) => {
+      register: async (role, name, email, password, loyaltyCardNumber, pairingCode, taxCode) => {
         const cleanEmail = email.toLowerCase().trim();
         set({ isInitialDataLoading: true });
         
@@ -1065,9 +1066,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             registration_status: 'active',
             show_intro: true,
             loyalty_card_number: loyaltyCardNumber || null,
+            tax_code: taxCode ? taxCode.toUpperCase().trim() : null,
             // GDPR Art. 7: record when and which version of policy was accepted
             consent_accepted_at: new Date().toISOString(),
-            privacy_policy_version: '2026-06-28'
+            privacy_policy_version: '2026-07-24'
           }).eq('id', data.user.id);
 
           // Auto-login and handle caregiver pairing
@@ -1082,6 +1084,63 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         } finally {
           set({ isInitialDataLoading: false });
         }
+      },
+
+      exportUserData: async () => {
+        const user = get().currentUser;
+        if (!user) return;
+
+        const exportPayload = {
+          exportedAt: new Date().toISOString(),
+          formatVersion: '1.0',
+          profile: {
+            name: user.name,
+            email: user.email,
+            phone: user.phone ?? null,
+            role: user.role,
+          },
+          medications: get().medications
+            .filter(m => m.patientId === user.id)
+            .map(({ id: _id, patientId: _pid, addedBy: _ab, ...rest }) => rest),
+          vitals: get().vitals
+            .filter(v => v.patientId === user.id)
+            .map(v => ({
+              type: v.type,
+              value: v.value,
+              unit: v.unit,
+              date: new Date(v.timestamp).toISOString(),
+            })),
+          doses: get().doses
+            .filter(d => d.patientId === user.id)
+            .slice(0, 1000)
+            .map(d => ({
+              medication: d.medicationName,
+              date: d.date,
+              time: d.time,
+              status: d.status,
+              takenAt: d.takenAt ? new Date(d.takenAt).toISOString() : null,
+            })),
+          connections: get().connections
+            .filter(c => c.patientId === user.id || c.caregiverId === user.id)
+            .map(c => ({
+              type: c.caregiverId === user.id ? 'caregiver_of' : 'patient_of',
+              name: c.caregiverId === user.id ? c.patientName : c.caregiverName,
+              permissions: c.permissions,
+            })),
+        };
+
+        const blob = new Blob(
+          [JSON.stringify(exportPayload, null, 2)],
+          { type: 'application/json' },
+        );
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `pharmavia-export-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
       },
 
       sendConnectionRequest: async (code, fromRegistration) => {

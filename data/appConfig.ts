@@ -1,9 +1,11 @@
 
 export const APP_CONFIG = {
-  companyName: "PharmaVia Digital Health S.r.l.",
-  supportEmail: "support@pharmavia.it",
-  address: "Via dell'Innovazione 42, 20126 Milano (MI), Italia",
-  vatNumber: "IT12345678901",
+  companyName: "PharmaVia",
+  legalOwner: "Enisa Abazaj",
+  vatNumber: "IT02695860391",
+  address: "Via Giannello 9, 48124 Ravenna (RA), Italia",
+  supportEmail: "supporto@pharmavia.it",
+  pecEmail: "supporto@pharmavia.it",
   version: "1.0.0",
   website: "https://www.pharmavia.it",
   socials: {
@@ -11,7 +13,8 @@ export const APP_CONFIG = {
     linkedin: "https://linkedin.com/company/pharmavia"
   },
   legal: {
-    lastUpdated: "15 Marzo 2026",
-    representative: "Dott. Mario Rossi"
+    lastUpdated: "24 Luglio 2026",
+    representative: "Enisa Abazaj",
+    privacyPolicyVersion: "2026-07-24"
   }
 };

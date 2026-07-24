@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Heart, User, Users, ChevronRight, ArrowLeft, Loader2, ShieldCheck, Lock, Mail, ShieldAlert, BadgeCheck, Key, X, Check } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { UserRole } from '../types';
+import { isValidCFFormat, isAdultCF } from '../utils/codiceFiscale';
 
 const Onboarding: React.FC = () => {
   const { register, login, settings, forgetAccount, savedAccounts, forgotPassword, updatePassword } = usePharmaviaStore();
@@ -17,6 +18,7 @@ const Onboarding: React.FC = () => {
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [pairingCode, setPairingCode] = useState(''); 
   const [loyaltyCardNumber, setLoyaltyCardNumber] = useState('');
+  const [taxCode, setTaxCode] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [adminPin, setAdminPin] = useState('');
@@ -93,6 +95,22 @@ const Onboarding: React.FC = () => {
       return;
     }
 
+    // Age verification via codice fiscale (required for all new registrations)
+    if (!isLogin && mode !== 'admin') {
+      if (!taxCode.trim()) {
+        setError('CODICE FISCALE OBBLIGATORIO');
+        return;
+      }
+      if (!isValidCFFormat(taxCode)) {
+        setError('CODICE FISCALE NON VALIDO — VERIFICA IL FORMATO (16 CARATTERI)');
+        return;
+      }
+      if (!isAdultCF(taxCode)) {
+        setError('ACCESSO CONSENTITO SOLO A MAGGIORENNI (18+). ETA\' NON SUFFICIENTE.');
+        return;
+      }
+    }
+
     setIsLoading(true);
     try {
       if (mode === 'admin') {
@@ -128,7 +146,7 @@ const Onboarding: React.FC = () => {
         }
       } else {
         if (role && name && email && password) { 
-          const res = await register(role, name, email, password, loyaltyCardNumber, pairingCode); 
+          const res = await register(role, name, email, password, loyaltyCardNumber, pairingCode, taxCode.toUpperCase().trim());
           if (res.success) {
             if ((res as any).requiresConfirmation) {
               setSuccess((res as any).message || "ACCOUNT CREATO! CONTROLLA L'EMAIL.");
@@ -290,6 +308,20 @@ const Onboarding: React.FC = () => {
                      value={loyaltyCardNumber}
                      onChange={e => setLoyaltyCardNumber(e.target.value)}
                      autoComplete="off"
+                     className={inputClass}
+                   />
+                </div>
+              )}
+
+              {!isLogin && mode !== 'admin' && (
+                <div className="relative">
+                   <ShieldCheck size={20} className="absolute left-5 top-6 opacity-30 text-emerald-500" />
+                   <input
+                     placeholder="Codice Fiscale * (richiesto per verifica 18+)"
+                     value={taxCode}
+                     onChange={e => setTaxCode(e.target.value.toUpperCase())}
+                     autoComplete="off"
+                     maxLength={16}
                      className={inputClass}
                    />
                 </div>

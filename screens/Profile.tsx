@@ -18,7 +18,7 @@ const Profile: React.FC = () => {
     generatePatientCode, requests, pharmacies, requestHubDisconnection,
     connections, hubRequests, updateAvatar, deleteConnection, updateConnection,
     sendConnectionRequest, toggleTheme, isInitialDataLoading, deleteAccount, setToast,
-    updateShowIntro, sendSOS, immediateDisconnect, updateMyProfile, subscribeToPush
+    updateShowIntro, sendSOS, immediateDisconnect, updateMyProfile, subscribeToPush, exportUserData
   } = usePharmaviaStore();
 
   // Track live push-permission state so the toggle reflects reality after the
@@ -700,8 +700,24 @@ const Profile: React.FC = () => {
         
         <SettingRow icon={HelpCircle} label="Supporto & FAQ" onClick={() => (window as any).navigateTo('support')} isDarkMode={settings.isDarkMode} isLink />
         <SettingRow icon={ShieldCheck} label="Informativa Privacy" onClick={() => (window as any).navigateTo('legal', 'privacy')} isDarkMode={settings.isDarkMode} isLink />
-        <SettingRow icon={Scale} label="Termini di Servizio" onClick={() => (window as any).navigateTo('legal', 'terms')} isDarkMode={settings.isDarkMode} isLink />
+        <SettingRow icon={Scale} label="Termini e Condizioni" onClick={() => (window as any).navigateTo('legal', 'terms')} isDarkMode={settings.isDarkMode} isLink />
         <SettingRow icon={FileText} label="Impressum / Note Legali" onClick={() => (window as any).navigateTo('legal', 'impressum')} isDarkMode={settings.isDarkMode} isLink />
+        <SettingRow icon={FileText} label="Cookie e Tecnologie" onClick={() => (window as any).navigateTo('legal', 'cookiePolicy')} isDarkMode={settings.isDarkMode} isLink />
+        <SettingRow icon={ShieldCheck} label="I Miei Dati & Diritti GDPR" onClick={() => (window as any).navigateTo('legal', 'accountDeletion')} isDarkMode={settings.isDarkMode} isLink />
+        <SettingRow
+          icon={Activity}
+          label="Esporta i Miei Dati (Art. 20 GDPR)"
+          onClick={async () => {
+            try {
+              await exportUserData();
+              setToast('Export completato! Controlla i download.', 'success');
+            } catch {
+              setToast('Errore durante l\'export. Riprova.', 'error');
+            }
+          }}
+          isDarkMode={settings.isDarkMode}
+          isLink
+        />
         <SettingRow icon={Info} label="Su di noi" onClick={() => (window as any).navigateTo('about')} isDarkMode={settings.isDarkMode} isLink />
       </section>
 
@@ -724,16 +740,17 @@ const Profile: React.FC = () => {
             <button onClick={() => (window as any).navigateTo('legal', 'privacy')} className={`text-[9px] font-black uppercase tracking-widest hover:text-emerald-500 transition-colors ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Privacy</button>
             <button onClick={() => (window as any).navigateTo('legal', 'terms')} className={`text-[9px] font-black uppercase tracking-widest hover:text-emerald-500 transition-colors ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Termini</button>
             <button onClick={() => (window as any).navigateTo('legal', 'impressum')} className={`text-[9px] font-black uppercase tracking-widest hover:text-emerald-500 transition-colors ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Impressum</button>
+            <button onClick={() => (window as any).navigateTo('legal', 'cookiePolicy')} className={`text-[9px] font-black uppercase tracking-widest hover:text-emerald-500 transition-colors ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Cookie</button>
             <button onClick={() => (window as any).navigateTo('about')} className={`text-[9px] font-black uppercase tracking-widest hover:text-emerald-500 transition-colors ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>About</button>
             <button onClick={() => (window as any).navigateTo('support')} className={`text-[9px] font-black uppercase tracking-widest hover:text-emerald-500 transition-colors ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Supporto</button>
           </div>
           
           <div className="space-y-1">
             <p className={`text-[9px] font-black uppercase tracking-widest opacity-30 ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-              © 2026 PharmaVia Digital Health S.r.l.
+              © 2026 PharmaVia — Enisa Abazaj — P.IVA IT02695860391
             </p>
             <p className={`text-[8px] font-bold opacity-20 ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-              Versione 1.0.0 • Made in Italy
+              Versione 1.0.0 • Ravenna, Italia
             </p>
           </div>
         </div>

@@ -24,15 +24,17 @@ const Support: React.FC<SupportProps> = ({ onBack }) => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !message) return;
-    
-    setIsSubmitting(true);
-      // NOTE: This is a simulation for the demo/preview environment.
-      setTimeout(() => {
-        setIsSubmitting(false);
-        setIsSuccess(true);
-        setEmail('');
-        setMessage('');
-      }, 1500);
+
+    const subject = encodeURIComponent(
+      `[PharmaVia ${formType === 'support' ? 'Supporto' : formType === 'feedback' ? 'Feedback' : 'Bug'}] ${email}`
+    );
+    const body = encodeURIComponent(
+      `Da: ${email}\nTipo: ${formType}\n\n${message}`
+    );
+    window.location.href = `mailto:${APP_CONFIG.supportEmail}?subject=${subject}&body=${body}`;
+    setIsSuccess(true);
+    setEmail('');
+    setMessage('');
   };
 
   return (
@@ -130,9 +132,9 @@ const Support: React.FC<SupportProps> = ({ onBack }) => {
                     <CheckCircle2 size={40} strokeWidth={3} />
                   </div>
                   <div className="space-y-2">
-                    <h3 className={`text-2xl font-black tracking-tighter ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Simulazione Inviata!</h3>
+                    <h3 className={`text-2xl font-black tracking-tighter ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Client Email Aperto!</h3>
                     <p className={`text-[10px] font-bold leading-relaxed px-4 ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                      In questa versione di anteprima, il messaggio è stato registrato solo localmente. Per supporto reale, usa l'email qui sotto.
+                      Il tuo client email si è aperto con il messaggio pre-compilato. Invia l'email per contattarci. Risponderemo entro 2 giorni lavorativi a supporto@pharmavia.it.
                     </p>
                   </div>
                   <button 
@@ -144,9 +146,6 @@ const Support: React.FC<SupportProps> = ({ onBack }) => {
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-6">
-                  <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl mb-4">
-                    <p className="text-[9px] font-black uppercase text-amber-600 tracking-widest text-center">Ambiente di Anteprima: Invio Simulatato</p>
-                  </div>
 
                   <div className="space-y-4">
                     <label className={`text-[10px] font-black uppercase tracking-widest opacity-40 ${settings.isDarkMode ? 'text-white' : 'text-slate-900'}`}>Tipo di richiesta</label>

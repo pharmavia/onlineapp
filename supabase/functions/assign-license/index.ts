@@ -2,16 +2,16 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.48.1"
 
-const ALLOWED_ORIGINS = [
-  'https://onlineapp-lilac.vercel.app',
-  'http://localhost:5173',
-  'http://localhost:3000',
-];
-
 function corsHeaders(origin: string | null) {
-  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  const siteUrl = (globalThis as any).Deno.env.get('SITE_URL') ?? '';
+  const allowed = new Set([
+    ...(siteUrl ? [siteUrl] : []),
+    'http://localhost:5173',
+    'http://localhost:3000',
+  ]);
+  const allowedOrigin = origin && allowed.has(origin) ? origin : (siteUrl || 'http://localhost:5173');
   return {
-    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Max-Age': '86400',

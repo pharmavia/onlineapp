@@ -1,12 +1,12 @@
 
 import React from 'react';
-import { ChevronLeft, Shield, FileText, Scale } from 'lucide-react';
+import { ChevronLeft, Shield, FileText, Scale, Cookie, Building2 } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { LEGAL_CONTENT } from '../data/legalContent';
 
 interface LegalProps {
   onBack: () => void;
-  type: 'privacy' | 'terms' | 'impressum' | 'accountDeletion';
+  type: 'privacy' | 'terms' | 'impressum' | 'accountDeletion' | 'cookiePolicy' | 'b2bContract';
 }
 
 const Legal: React.FC<LegalProps> = ({ onBack, type }) => {
@@ -19,6 +19,8 @@ const Legal: React.FC<LegalProps> = ({ onBack, type }) => {
       case 'terms': return <Scale className="text-emerald-500" size={32} />;
       case 'impressum': return <FileText className="text-emerald-500" size={32} />;
       case 'accountDeletion': return <Shield className="text-emerald-500" size={32} />;
+      case 'cookiePolicy': return <Cookie className="text-emerald-500" size={32} />;
+      case 'b2bContract': return <Building2 className="text-emerald-500" size={32} />;
     }
   };
 

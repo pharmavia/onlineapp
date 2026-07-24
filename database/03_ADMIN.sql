@@ -57,7 +57,7 @@ WHERE role = 'SUPER_ADMIN';
 -- ================================================================
 -- LOGIN INSTRUCTIONS
 -- ================================================================
--- Navigate to:  https://onlineapp-lilac.vercel.app/?portal=admin
+-- Navigate to:  https://<YOUR-DOMAIN>/?portal=admin
 -- The ?portal=admin param is stripped from the URL automatically.
 -- Enter:
 --   Email:    your-admin@email.com
