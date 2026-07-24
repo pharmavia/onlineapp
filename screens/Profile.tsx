@@ -11,6 +11,8 @@ import {
 import { usePharmaviaStore } from '../store';
 import PatientNotifs from '../components/PatientNotifs';
 import { UserRole } from '../types';
+import { format, differenceInYears } from 'date-fns';
+import { extractBirthDateFromCF } from '../utils/codiceFiscale';
 
 const Profile: React.FC = () => {
   const { 
@@ -576,7 +578,23 @@ const Profile: React.FC = () => {
                   onChange={e => setPersonalDataForm(f => ({ ...f, taxCode: e.target.value.toUpperCase() }))}
                   className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm tracking-widest font-mono ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
                 />
-                <p className={`text-[9px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Utilizzato per calcolare automaticamente la data di nascita nel report medico</p>
+                {/* Live birthdate preview */}
+                {personalDataForm.taxCode.length === 16 ? (() => {
+                  const dob = extractBirthDateFromCF(personalDataForm.taxCode);
+                  if (dob) {
+                    const age = differenceInYears(new Date(), dob);
+                    return (
+                      <p className="text-[10px] font-black text-emerald-500 px-1">
+                        Data di nascita rilevata: {format(dob, 'dd/MM/yyyy')} &nbsp;&middot;&nbsp; {age} anni
+                      </p>
+                    );
+                  }
+                  return <p className="text-[10px] font-black text-rose-500 px-1">Codice fiscale non riconosciuto</p>;
+                })() : (
+                  <p className={`text-[9px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                    La data di nascita viene calcolata automaticamente dal codice fiscale
+                  </p>
+                )}
               </div>
               {/* Email change */}
               <div className="space-y-1.5">
