@@ -184,3 +184,54 @@ CREATE POLICY profiles_update ON public.profiles FOR UPDATE
 -- verifies admin_id ownership via the pharmacies table — closing
 -- the pharmacy_id manipulation → privilege-escalation vector.
 -- No SQL change required; this is an Edge Function code change.
+
+-- ================================================================
+-- FIX J: find_patient_by_code — require authentication
+-- ================================================================
+-- This SECURITY DEFINER RPC was callable with just the anon key
+-- (no user JWT required).  Any visitor to the domain could call
+-- supabase.rpc('find_patient_by_code', {p_code: 'XXXXXXXX'}) and
+-- receive back the user's real name and UUID — a privacy leak.
+-- The fix adds an auth.uid() IS NULL guard at the function start.
+CREATE OR REPLACE FUNCTION public.find_patient_by_code(p_code TEXT)
+RETURNS TABLE(id UUID, name TEXT) LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN; END IF;
+  RETURN QUERY
+    SELECT p.id, p.name FROM public.profiles p
+    WHERE UPPER(TRIM(p.patient_code)) = UPPER(TRIM(p_code))
+      AND p.status = 'active'
+      AND p.subscription_status IN ('active', 'cancelling');
+END; $$;
+
+-- ================================================================
+-- FIX K: send-dose-reminders — CRON_SECRET now mandatory
+-- ================================================================
+-- Previously the function would accept ALL callers if CRON_SECRET
+-- was not configured ("fail open").  It now fails with HTTP 500 if
+-- the secret is missing, and HTTP 401 if it doesn't match.
+-- Edge Function code change — deploy via:
+--   supabase functions deploy send-dose-reminders
+-- Make sure the secret is set:
+--   supabase secrets set CRON_SECRET=$(openssl rand -hex 32)
+
+-- ================================================================
+-- VERIFICATION CHECKLIST
+-- ================================================================
+-- After running all fixes, verify in the Supabase SQL Editor:
+--
+-- 1. is_super_admin() works for your account:
+--    SELECT public.is_super_admin();  -- should return true for SUPER_ADMIN
+--
+-- 2. find_patient_by_code requires auth (anon should return empty):
+--    SELECT * FROM find_patient_by_code('TEST1234');  -- 0 rows as anon
+--
+-- 3. A BASE_PATIENT cannot change pharmacy_id:
+--    UPDATE profiles SET pharmacy_id = 'any-uuid' WHERE id = auth.uid();
+--    -- should fail with RLS violation
+--
+-- 4. pharmacies_insert restricted to super admin:
+--    INSERT INTO pharmacies(name,address,lat,lng,admin_id,total_licenses)
+--    VALUES('Fake','Fake',0,0,auth.uid(),1);
+--    -- should fail for non-SUPER_ADMIN
+-- ================================================================

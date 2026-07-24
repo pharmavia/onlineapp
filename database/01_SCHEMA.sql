@@ -310,6 +310,11 @@ $$;
 CREATE OR REPLACE FUNCTION public.find_patient_by_code(p_code TEXT)
 RETURNS TABLE(id UUID, name TEXT) LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  -- Require authentication: unauthenticated callers cannot enumerate user codes
+  -- (the anon key alone must not return any user data).
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
   RETURN QUERY
     SELECT p.id, p.name FROM public.profiles p
     WHERE UPPER(TRIM(p.patient_code)) = UPPER(TRIM(p_code))

@@ -2656,10 +2656,37 @@ export const usePharmaviaStore = create<PharmaviaState>()(
     }),
     { 
       name: 'pharmavia-v782',
-      partialize: (state) => {
-        const { isInitialDataLoading, ...rest } = state;
-        return rest;
-      }
+      // ── Minimal persistence strategy ────────────────────────────────────
+      // Health data (vitals, medications, doses) and PII (registeredUsers,
+      // connections) are NEVER written to localStorage. They are fetched fresh
+      // from Supabase on every session start. This limits exposure if a
+      // browser extension, XSS, or physical device access attempts to read
+      // stored data.
+      // Only UI state and the minimal auth context needed for the loading
+      // screen are persisted.
+      partialize: (state): any => ({
+        settings:        state.settings,
+        savedAccounts:   state.savedAccounts,
+        onboarded:       state.onboarded,
+        showIntro:       state.showIntro,
+        activePatientId: state.activePatientId,
+        // Minimal user context — no PII beyond what's strictly needed for
+        // routing and the loading screen.  Full profile is re-fetched on login.
+        currentUser: state.currentUser ? {
+          id:         state.currentUser.id,
+          email:      state.currentUser.email,
+          name:       state.currentUser.name,
+          role:       state.currentUser.role,
+          pharmacyId: state.currentUser.pharmacyId,
+          avatarUrl:  state.currentUser.avatarUrl,
+          subscriptionStatus: state.currentUser.subscriptionStatus,
+          patientCode:        state.currentUser.patientCode,
+        } : null,
+        // Health data, PII, clinical records — never persisted
+        // medications, doses, vitals, connections, registeredUsers,
+        // patientLicenses, refillRequests, hubRequests, offers, pharmacies,
+        // notifications, requests, sentRequests — all fetched fresh on login.
+      })
     }
   )
 );

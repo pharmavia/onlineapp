@@ -151,16 +151,18 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
 
   const cronSecret = Deno.env.get('CRON_SECRET');
-  if (cronSecret) {
-    const provided = req.headers.get('x-cron-secret');
-    if (provided !== cronSecret) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: CORS });
-    }
-  } else {
-    // CRON_SECRET not set — log a warning. Set it via:
-    //   supabase secrets set CRON_SECRET=<strong-random-value>
-    // to prevent unauthenticated triggering of this function.
-    console.warn('[send-dose-reminders] CRON_SECRET is not set. Anyone can trigger this function.');
+  // CRON_SECRET is MANDATORY. If it is not configured the function refuses all
+  // requests — failing closed rather than open — to prevent unauthenticated
+  // callers from spamming push notifications to all users.
+  if (!cronSecret) {
+    console.error('[send-dose-reminders] CRON_SECRET is not set. Rejecting request. Set it with: supabase secrets set CRON_SECRET=$(openssl rand -hex 32)');
+    return new Response(JSON.stringify({ error: 'Server misconfiguration: CRON_SECRET not configured' }), {
+      status: 500, headers: CORS
+    });
+  }
+  const provided = req.headers.get('x-cron-secret');
+  if (provided !== cronSecret) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: CORS });
   }
 
   try {
