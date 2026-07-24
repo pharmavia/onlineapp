@@ -216,6 +216,36 @@ END; $$;
 --   supabase secrets set CRON_SECRET=$(openssl rand -hex 32)
 
 -- ================================================================
+-- FIX L: profiles_update — block subscription/payment field bypass
+-- ================================================================
+-- The profiles_update policy was blocking role and pharmacy_id
+-- changes, but NOT blocking changes to subscription_status,
+-- patient_code, stripe_customer_id, stripe_subscription_id, or
+-- subscription_ends_at.  ANY authenticated user could call:
+--   supabase.from('profiles').update({subscription_status:'active'})
+-- ...and bypass the paywall entirely at zero cost.
+-- Fix: add EXISTS check that all payment fields must stay unchanged.
+DROP POLICY IF EXISTS profiles_update ON public.profiles;
+CREATE POLICY profiles_update ON public.profiles FOR UPDATE
+  USING (auth.uid() = id)
+  WITH CHECK (
+    auth.uid() = id
+    AND role NOT IN ('SUPER_ADMIN', 'PHARMACY_ADMIN')
+    AND (
+      pharmacy_id IS NULL
+      OR pharmacy_id = (SELECT p.pharmacy_id FROM public.profiles p WHERE p.id = auth.uid())
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.profiles old WHERE old.id = auth.uid()
+        AND old.subscription_status    = subscription_status
+        AND old.patient_code           IS NOT DISTINCT FROM patient_code
+        AND old.stripe_customer_id     IS NOT DISTINCT FROM stripe_customer_id
+        AND old.stripe_subscription_id IS NOT DISTINCT FROM stripe_subscription_id
+        AND old.subscription_ends_at   IS NOT DISTINCT FROM subscription_ends_at
+    )
+  );
+
+-- ================================================================
 -- VERIFICATION CHECKLIST
 -- ================================================================
 -- After running all fixes, verify in the Supabase SQL Editor:

@@ -551,13 +551,22 @@ CREATE POLICY profiles_update   ON public.profiles FOR UPDATE
   WITH CHECK (
     auth.uid() = id
     AND role NOT IN ('SUPER_ADMIN', 'PHARMACY_ADMIN')
-    -- Block pharmacy_id manipulation: users cannot change their hub affiliation
-    -- to an arbitrary pharmacy via the client API. They can only clear it (null)
-    -- or keep the existing value. Actual assignment is done server-side via the
-    -- hub-request flow and the assign-license Edge Function (service role).
+    -- Block pharmacy_id manipulation
     AND (
       pharmacy_id IS NULL
       OR pharmacy_id = (SELECT p.pharmacy_id FROM public.profiles p WHERE p.id = auth.uid())
+    )
+    -- Block subscription / payment field bypass: these are only writable by the
+    -- Stripe webhook and sync-subscription Edge Function (both use service role).
+    -- A user setting subscription_status='active' or patient_code='XYZ' via the
+    -- client SDK is a complete paywall bypass — this clause prevents it.
+    AND EXISTS (
+      SELECT 1 FROM public.profiles old WHERE old.id = auth.uid()
+        AND old.subscription_status   = subscription_status
+        AND old.patient_code          IS NOT DISTINCT FROM patient_code
+        AND old.stripe_customer_id    IS NOT DISTINCT FROM stripe_customer_id
+        AND old.stripe_subscription_id IS NOT DISTINCT FROM stripe_subscription_id
+        AND old.subscription_ends_at  IS NOT DISTINCT FROM subscription_ends_at
     )
   );
 -- Pharmacy admins can update their own profile fields (name, phone, settings)

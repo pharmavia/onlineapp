@@ -2188,6 +2188,10 @@ export const usePharmaviaStore = create<PharmaviaState>()(
       updateAvatar: async (url) => {
         const user = get().currentUser;
         if (!user) return;
+        // Only accept base64 data URIs (images uploaded from device) or
+        // https:// URLs.  Reject javascript:, data:text/html, etc.
+        const isAllowed = url.startsWith('data:image/') || /^https:\/\//.test(url);
+        if (!isAllowed) { console.error('[updateAvatar] Rejected unsafe URL scheme'); return; }
         const { error } = await supabase.from('profiles').update({ avatar_url: url }).eq('id', user.id);
         if (error) {
           console.error("Update Avatar Error:", error);
@@ -2446,6 +2450,8 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (updates.name !== undefined) dbUpdates.name = updates.name || null;
         if (updates.notifyHubPosts !== undefined) dbUpdates.notify_hub_posts = updates.notifyHubPosts;
         if (updates.taxCode !== undefined) dbUpdates.tax_code = updates.taxCode.toUpperCase() || null;
+        // Explicitly excluded: subscription_status, patient_code, stripe_*, pharmacy_id
+        // These are write-protected at the RLS level too — defence in depth.
 
         const { error } = await supabase.from('profiles').update(dbUpdates).eq('id', user.id);
         if (error) return { success: false, error: error.message };
