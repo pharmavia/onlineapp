@@ -30,6 +30,9 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
   const [reportMode, setReportMode] = useState<'VITALS' | 'ADHERENCE'>('VITALS');
   const [selectedMedId, setSelectedMedId] = useState<string>('all');
   const [reportPeriod, setReportPeriod] = useState<7 | 14 | 30 | 60 | 90>(30);
+  const [selectedVitalTypes, setSelectedVitalTypes] = useState<Set<VitalType>>(
+    new Set([VitalType.PRESSURE, VitalType.GLUCOSE, VitalType.WEIGHT, VitalType.TEMP])
+  );
   const [showInput, setShowInput] = useState(false);
   const [showMedFilter, setShowMedFilter] = useState(false);
   const [inputValue, setInputValue] = useState('');
@@ -124,7 +127,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
         vitals,
         medications,
         doses
-      }, reportPeriod);
+      }, reportPeriod, Array.from(selectedVitalTypes));
     } catch (error) {
       console.error('Error generating PDF:', error);
       setToast('Errore durante la generazione del PDF', 'error');
@@ -258,22 +261,58 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
         </div>
       </header>
 
-      {/* Period selector — controls both chart range and PDF report period */}
-      <div className="flex items-center space-x-2 px-1">
-        <span className={`text-[9px] font-black uppercase tracking-widest opacity-40 ${textColor} shrink-0`}>PDF:</span>
-        {([7, 14, 30, 60, 90] as const).map(p => (
-          <button
-            key={p}
-            onClick={() => setReportPeriod(p)}
-            className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all active:scale-95 ${
-              reportPeriod === p
-                ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
-                : settings.isDarkMode ? 'bg-white/5 text-white/40' : 'bg-slate-100 text-slate-400'
-            }`}
-          >
-            {p}g
-          </button>
-        ))}
+      {/* Period + Vital selector — controls what goes into the PDF report */}
+      <div className="space-y-2 px-1">
+        {/* Period chips */}
+        <div className="flex items-center space-x-2">
+          <span className={`text-[9px] font-black uppercase tracking-widest opacity-40 ${textColor} w-14 shrink-0`}>Periodo</span>
+          <div className="flex items-center space-x-1.5">
+            {([7, 14, 30, 60, 90] as const).map(p => (
+              <button
+                key={p}
+                onClick={() => setReportPeriod(p)}
+                className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all active:scale-95 ${
+                  reportPeriod === p
+                    ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
+                    : settings.isDarkMode ? 'bg-white/5 text-white/40' : 'bg-slate-100 text-slate-400'
+                }`}
+              >
+                {p}g
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Vital type chips */}
+        <div className="flex items-center space-x-2">
+          <span className={`text-[9px] font-black uppercase tracking-widest opacity-40 ${textColor} w-14 shrink-0`}>Vitali</span>
+          <div className="flex items-center space-x-1.5 flex-wrap gap-y-1.5">
+            {[
+              { id: VitalType.PRESSURE, label: '🫀 Press.' },
+              { id: VitalType.GLUCOSE,  label: '🩸 Glicemia' },
+              { id: VitalType.WEIGHT,   label: '⚖️ Peso' },
+              { id: VitalType.TEMP,     label: '🌡️ Temp.' },
+            ].map(vt => {
+              const active = selectedVitalTypes.has(vt.id);
+              return (
+                <button
+                  key={vt.id}
+                  onClick={() => {
+                    const next = new Set(selectedVitalTypes);
+                    if (active) next.delete(vt.id); else next.add(vt.id);
+                    setSelectedVitalTypes(next);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[9px] font-black tracking-wide transition-all active:scale-95 ${
+                    active
+                      ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
+                      : settings.isDarkMode ? 'bg-white/5 text-white/40' : 'bg-slate-100 text-slate-400'
+                  }`}
+                >
+                  {vt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {!hasViewPermission ? (
