@@ -55,27 +55,37 @@ function setC(doc: jsPDF, m: 'fill'|'draw'|'text', c: RGB) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PharmaVia logo icon  (green rounded square + white "P")
+// PharmaVia logo  (loads the actual logo PNG; falls back to geometric cross)
 // ─────────────────────────────────────────────────────────────────────────────
-function drawLogo(doc: jsPDF, x: number, y: number, size: number) {
-  // Dark-green rounded square
+async function loadLogoBase64(): Promise<string | null> {
+  try {
+    const resp = await fetch('/pharmavia-logo.png');
+    if (!resp.ok) return null;
+    const blob = await resp.blob();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  } catch { return null; }
+}
+
+function drawFallbackLogo(doc: jsPDF, x: number, y: number, size: number) {
   doc.setFillColor(10, 150, 100);
   doc.roundedRect(x, y, size, size, 1.5, 1.5, 'F');
-  // Small white cross (medical cross)
-  const cw = size * 0.22;   // cross arm width
+  const cw = size * 0.22;
   const cx = x + size / 2;
   const cy2 = y + size / 2;
   doc.setFillColor(255, 255, 255);
-  // horizontal bar
   doc.rect(cx - size * 0.35, cy2 - cw / 2, size * 0.7, cw, 'F');
-  // vertical bar
   doc.rect(cx - cw / 2, y + size * 0.15, cw, size * 0.7, 'F');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Per-page chrome
 // ─────────────────────────────────────────────────────────────────────────────
-function drawPageHeader(doc: jsPDF, page: number, total: number) {
+function drawPageHeader(doc: jsPDF, page: number, total: number, logoB64: string | null) {
   // Background bar
   setC(doc, 'fill', EME);
   doc.rect(0, 0, PW, HDRH - 2, 'F');
@@ -83,20 +93,22 @@ function drawPageHeader(doc: jsPDF, page: number, total: number) {
   setC(doc, 'fill', [12, 160, 110]);
   doc.rect(0, HDRH - 2, PW, 2, 'F');
 
-  // Logo icon
-  drawLogo(doc, ML, 3, 14);
-
-  // Brand name
-  doc.setFontSize(11);
-  doc.setFont('helvetica', 'bold');
-  setC(doc, 'text', WHT);
-  doc.text('PharmaVia', ML + 17, 12);
-
-  // Tagline
-  doc.setFontSize(7);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(200, 240, 220);
-  doc.text('Gestione Terapia Farmacologica', ML + 17, 17.5);
+  // Logo (actual PNG if available, else geometric fallback)
+  if (logoB64) {
+    // The PNG has transparent bg: logo renders correctly on the emerald bar.
+    // Aspect ratio 1248:355 → at height 14mm, width ≈ 49mm
+    doc.addImage(logoB64, 'PNG', ML, 3, 49, 14);
+  } else {
+    drawFallbackLogo(doc, ML, 3, 14);
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    setC(doc, 'text', WHT);
+    doc.text('PharmaVia', ML + 17, 12);
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(200, 240, 220);
+    doc.text('Gestione Terapia Farmacologica', ML + 17, 17.5);
+  }
 
   // Document title (centred)
   doc.setFontSize(8.5);
@@ -292,8 +304,10 @@ export const generateHealthReport = async (
   const pDoses  = doses.filter(d => d.patientId === patient.id && d.date >= startStr);
 
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  // Load the actual logo (async, non-blocking — falls back gracefully)
+  const logoB64 = await loadLogoBase64();
   // Placeholder header – re-drawn at end with correct total
-  drawPageHeader(doc, 1, 1);
+  drawPageHeader(doc, 1, 1, logoB64);
   let y = drawPatient(doc, patient, now, period);
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -598,7 +612,7 @@ export const generateHealthReport = async (
   const np = doc.getNumberOfPages();
   for (let p = 1; p <= np; p++) {
     doc.setPage(p);
-    drawPageHeader(doc, p, np);
+    drawPageHeader(doc, p, np, logoB64);
     drawPageFooter(doc);
   }
 

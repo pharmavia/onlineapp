@@ -1,12 +1,11 @@
 
 import React, { useState, useMemo, useRef } from 'react';
 import { 
-  Heart, Droplets, Scale, Thermometer, X, TrendingUp, Users, 
+  Heart, Droplets, Scale, Thermometer, X, Users, 
   ChevronRight, Plus, Activity, CalendarCheck, Filter, ChevronDown, Check, ArrowLeft, ShieldAlert
 } from 'lucide-react';
 import { usePharmaviaStore } from '../store';
 import { VitalType, UserRole, DoseStatus } from '../types';
-import { LineChart, Line, XAxis, Tooltip, ResponsiveContainer, CartesianGrid, YAxis } from 'recharts';
 // Fix: removed missing 'subDays' export from date-fns
 import { format, isSameDay, addDays } from 'date-fns';
 import { GLOSSARY } from '../data/glossary';
@@ -145,35 +144,6 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
 
   const currentTypeData = types.find(t => t.id === activeVitalType)!;
 
-  const adherenceData = useMemo(() => {
-    const last7Days = Array.from({ length: 7 }, (_, i) => {
-      const d = addDays(new Date(), -i);
-      return format(d, 'yyyy-MM-dd');
-    }).reverse();
-
-    return last7Days.map(dateStr => {
-      const dayDoses = doses.filter(d => 
-        d.patientId === targetPatientId && 
-        d.date === dateStr && 
-        (selectedMedId === 'all' || d.medicationId === selectedMedId)
-      );
-      const taken = dayDoses.filter(d => d.status === DoseStatus.TAKEN).length;
-      const total = dayDoses.length;
-      return {
-        time: format(new Date(dateStr), 'dd/MM'),
-        value: total > 0 ? Math.round((taken / total) * 100) : 100
-      };
-    });
-  }, [doses, targetPatientId, selectedMedId]);
-
-  const chartData = useMemo(() => {
-    if (reportMode === 'ADHERENCE') return adherenceData;
-    return vitals
-      .filter(v => v.type === activeVitalType && v.patientId === targetPatientId)
-      .sort((a, b) => a.timestamp - b.timestamp)
-      .map(v => ({ time: format(v.timestamp, 'dd/MM'), value: v.value }));
-  }, [reportMode, adherenceData, vitals, activeVitalType, targetPatientId]);
-
   const patientMeds = medications.filter(m => m.patientId === targetPatientId);
   const selectedMedName = selectedMedId === 'all' ? (lang === 'EN' ? 'All Therapies' : 'Tutta la Terapia') : patientMeds.find(m => m.id === selectedMedId)?.name || 'Farmaco';
 
@@ -287,10 +257,10 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
           <span className={`text-[9px] font-black uppercase tracking-widest opacity-40 ${textColor} w-14 shrink-0`}>Vitali</span>
           <div className="flex items-center space-x-1.5 flex-wrap gap-y-1.5">
             {[
-              { id: VitalType.PRESSURE, label: '🫀 Press.' },
-              { id: VitalType.GLUCOSE,  label: '🩸 Glicemia' },
-              { id: VitalType.WEIGHT,   label: '⚖️ Peso' },
-              { id: VitalType.TEMP,     label: '🌡️ Temp.' },
+              { id: VitalType.PRESSURE, label: 'Pressione' },
+              { id: VitalType.GLUCOSE,  label: 'Glicemia' },
+              { id: VitalType.WEIGHT,   label: 'Peso' },
+              { id: VitalType.TEMP,     label: 'Temperatura' },
             ].map(vt => {
               const active = selectedVitalTypes.has(vt.id);
               return (
@@ -385,59 +355,136 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
         </div>
       )}
 
-      <div className={`mx-1 p-8 rounded-3xl border ${cardBg} ${borderColor} space-y-8 shadow-xl relative overflow-hidden`}>
-        <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/5 rounded-full -mr-16 -mt-16 blur-3xl" />
-        <div className="flex justify-between items-center relative z-10">
-          <h3 className={`font-black text-[10px] uppercase tracking-[0.4em] ${textColor} opacity-30`}>
-            {reportMode === 'VITALS' ? `Andamento ${currentTypeData.label}` : `Aderenza ${selectedMedName}`}
-          </h3>
-          <div className="p-2 bg-emerald-500/10 rounded-lg text-emerald-500">
-            <TrendingUp size={16} />
-          </div>
-        </div>
-        <div className="h-48 w-full relative z-10">
-          {chartData.length > 0 ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData}>
-                <CartesianGrid vertical={false} stroke={settings.isDarkMode ? '#10b98110' : '#f1f5f9'} strokeDasharray="3 3" />
-                <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fontSize: 9, fill: settings.isDarkMode ? '#10b98140' : '#94a3b8', fontWeight: 'bold' }} />
-                <YAxis hide domain={reportMode === 'ADHERENCE' ? [0, 100] : ['auto', 'auto']} />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: settings.isDarkMode ? '#0f172a' : '#fff', borderRadius: '1.25rem', border: `1px solid ${settings.isDarkMode ? '#10b98130' : '#e2e8f0'}`, fontSize: '10px', color: settings.isDarkMode ? '#fff' : '#0f172a', boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)', padding: '12px' }} 
-                  itemStyle={{ fontWeight: '900', color: '#10b981' }}
-                  labelStyle={{ opacity: 0.4, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '4px', fontWeight: '900' }}
-                  cursor={{ stroke: '#10b981', strokeWidth: 1, strokeDasharray: '4 4' }}
-                />
-                <Line 
-                  type="monotone" 
-                  dataKey="value" 
-                  stroke="#10b981" 
-                  strokeWidth={5} 
-                  dot={{ r: 5, fill: '#10b981', stroke: settings.isDarkMode ? '#0f172a' : '#fff', strokeWidth: 2.5 }} 
-                  activeDot={{ r: 8, fill: '#10b981', stroke: '#fff', strokeWidth: 3 }} 
-                  animationDuration={1500}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="h-full flex flex-col items-center justify-center opacity-20 space-y-3">
-              <Activity size={40} strokeWidth={1} />
-              <p className="text-[10px] font-black uppercase tracking-[0.2em]">Dati non disponibili</p>
-            </div>
-          )}
-        </div>
-        {reportMode === 'ADHERENCE' && (
-           <div className={`p-5 rounded-2xl border ${settings.isDarkMode ? 'bg-emerald-500/5 border-emerald-500/10' : 'bg-emerald-50 border-emerald-100'} relative z-10`}>
-              <div className="flex items-center space-x-2 mb-2">
-                <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-                <p className="text-[9px] font-black uppercase text-emerald-500 tracking-[0.2em] opacity-60">Insight Aderenza</p>
+      {/* ── Vitals history list (VITALS mode) ───────────────────────────────── */}
+      {reportMode === 'VITALS' && (() => {
+        const recentReadings = vitals
+          .filter(v => v.type === activeVitalType && v.patientId === targetPatientId)
+          .sort((a, b) => b.timestamp - a.timestamp)
+          .slice(0, 15);
+
+        const getEval = (v: { value: number; unit?: string }) => {
+          if (activeVitalType === VitalType.PRESSURE) {
+            const dia = parseFloat(v.unit?.split('/')[1] ?? '0');
+            if (v.value < 130 && dia < 80) return { label: 'Normale', cls: 'text-emerald-500' };
+            if (v.value < 140 || dia < 90) return { label: 'Alto-normale', cls: 'text-amber-500' };
+            return { label: 'Elevata', cls: 'text-red-500' };
+          }
+          if (activeVitalType === VitalType.GLUCOSE) {
+            if (v.value < 70)   return { label: 'Ipoglicemia', cls: 'text-red-500' };
+            if (v.value <= 100) return { label: 'Normale', cls: 'text-emerald-500' };
+            if (v.value <= 125) return { label: 'Pre-diabete', cls: 'text-amber-500' };
+            return { label: 'Iperglicemia', cls: 'text-red-500' };
+          }
+          if (activeVitalType === VitalType.TEMP) {
+            if (v.value < 36.1)  return { label: 'Ipotermia', cls: 'text-red-500' };
+            if (v.value <= 37.2) return { label: 'Normale', cls: 'text-emerald-500' };
+            if (v.value <= 37.5) return { label: 'Subfebbre', cls: 'text-amber-500' };
+            return { label: 'Febbre', cls: 'text-red-500' };
+          }
+          return null;
+        };
+
+        return (
+          <div className={`mx-1 rounded-3xl border ${cardBg} ${borderColor} shadow-xl overflow-hidden`}>
+            <div className={`flex items-center justify-between px-5 py-4 border-b ${settings.isDarkMode ? 'border-white/5' : 'border-slate-100'}`}>
+              <div>
+                <h3 className={`font-black text-sm ${textColor}`}>{currentTypeData.label}</h3>
+                <p className="text-[9px] opacity-40 mt-0.5">Ultime {recentReadings.length} rilevazioni · doppio tap sulla scheda per aggiungere</p>
               </div>
-              <p className={`text-[11px] font-medium leading-relaxed italic opacity-70 ${textColor}`}>
-                Questo grafico mostra la percentuale di dosi confermate negli ultimi 10 giorni. {selectedMedId === 'all' ? 'Tutte le terapie incluse.' : `Focus specifico su ${selectedMedName}.`}
-              </p>
-           </div>
-        )}
-      </div>
+              {canEdit && (
+                <button onClick={() => setShowInput(true)} className="p-2.5 bg-emerald-500/10 text-emerald-500 rounded-xl active:scale-90 transition-all">
+                  <Plus size={18} />
+                </button>
+              )}
+            </div>
+            {recentReadings.length > 0 ? (
+              <div className={`divide-y ${settings.isDarkMode ? 'divide-white/5' : 'divide-slate-100'}`}>
+                {recentReadings.map((v, i) => {
+                  const displayVal = v.unit?.includes('/')
+                    ? `${v.value} / ${v.unit.split('/')[1]}`
+                    : `${v.value}`;
+                  const displayUnit = v.unit?.includes('/') ? v.unit.split('/')[0] : (v.unit ?? '');
+                  const ev = getEval(v);
+                  return (
+                    <div key={v.id} className={`flex items-center justify-between px-5 py-3.5 ${i === 0 ? (settings.isDarkMode ? 'bg-emerald-500/5' : 'bg-emerald-50/60') : ''}`}>
+                      <div className="space-y-0.5">
+                        <p className={`text-xs font-bold ${textColor}`}>{format(new Date(v.timestamp), 'dd/MM/yyyy')}</p>
+                        <p className="text-[10px] opacity-40">{format(new Date(v.timestamp), 'HH:mm')}</p>
+                      </div>
+                      <div className="text-right">
+                        <div className="flex items-baseline space-x-1 justify-end">
+                          <span className={`text-xl font-black ${i === 0 ? 'text-emerald-500' : textColor}`}>{displayVal}</span>
+                          <span className="text-[9px] opacity-30 uppercase">{displayUnit}</span>
+                        </div>
+                        {ev && <p className={`text-[9px] font-black uppercase mt-0.5 ${ev.cls}`}>{ev.label}</p>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="h-32 flex flex-col items-center justify-center space-y-2">
+                <currentTypeData.icon size={28} className="opacity-20" strokeWidth={1.5} />
+                <p className="text-[10px] font-black uppercase opacity-20 tracking-widest">Nessuna rilevazione</p>
+                {canEdit && (
+                  <button onClick={() => setShowInput(true)} className="text-[10px] font-black text-emerald-500 underline underline-offset-2">
+                    Aggiungi la prima
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* ── Adherence summary cards (ADHERENCE mode) ────────────────────────── */}
+      {reportMode === 'ADHERENCE' && (() => {
+        const startDate = format(addDays(new Date(), -reportPeriod), 'yyyy-MM-dd');
+        const periodDoses = doses.filter(d =>
+          d.patientId === targetPatientId &&
+          d.date >= startDate &&
+          (selectedMedId === 'all' || d.medicationId === selectedMedId)
+        );
+        const medsToShow = patientMeds.filter(m => selectedMedId === 'all' || m.id === selectedMedId);
+        return (
+          <div className="space-y-3 px-1">
+            {medsToShow.length > 0 ? medsToShow.map(med => {
+              const md = periodDoses.filter(d => d.medicationId === med.id);
+              const taken  = md.filter(d => d.status === DoseStatus.TAKEN).length;
+              const missed = md.filter(d => d.status === DoseStatus.MISSED).length;
+              const total  = md.length;
+              const pct    = total > 0 ? Math.round((taken / total) * 100) : null;
+              const barCls = pct === null ? 'bg-slate-300' : pct >= 80 ? 'bg-emerald-500' : pct >= 60 ? 'bg-amber-500' : 'bg-red-500';
+              const pctCls = pct === null ? 'opacity-30' : pct >= 80 ? 'text-emerald-500' : pct >= 60 ? 'text-amber-500' : 'text-red-500';
+              return (
+                <div key={med.id} className={`p-5 rounded-3xl border ${cardBg} ${borderColor} shadow-sm`}>
+                  <div className="flex justify-between items-start mb-3">
+                    <div className="flex-1 pr-3">
+                      <p className={`font-black text-sm ${textColor} leading-snug`}>{med.name}</p>
+                      <p className="text-[10px] opacity-40 mt-0.5">{med.dosage} · {med.times.join(', ')}</p>
+                    </div>
+                    <span className={`text-3xl font-black tabular-nums ${pctCls}`}>
+                      {pct !== null ? pct + '%' : '—'}
+                    </span>
+                  </div>
+                  <div className={`h-1.5 rounded-full ${settings.isDarkMode ? 'bg-white/10' : 'bg-slate-100'}`}>
+                    <div className={`h-1.5 rounded-full transition-all duration-700 ${barCls}`}
+                      style={{ width: pct !== null ? `${pct}%` : '0%' }} />
+                  </div>
+                  <div className="flex justify-between items-center mt-2">
+                    <p className="text-[9px] opacity-40">{taken} assunte · {missed} saltate · {Math.max(0, total - taken - missed)} pianificate</p>
+                    <p className="text-[9px] opacity-30">ultimi {reportPeriod}g</p>
+                  </div>
+                </div>
+              );
+            }) : (
+              <div className={`p-8 rounded-3xl border ${cardBg} ${borderColor} text-center`}>
+                <p className="text-[10px] font-black uppercase opacity-20 tracking-widest">Nessuna terapia attiva</p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
       </>
       )}
 
