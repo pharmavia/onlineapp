@@ -69,7 +69,7 @@ const Profile: React.FC = () => {
   const [managingCaregiverId, setManagingCaregiverId] = useState<string | null>(null);
   // Self-edit personal data
   const [editingPersonalData, setEditingPersonalData] = useState(false);
-  const [personalDataForm, setPersonalDataForm] = useState({ name: '', phone: '', email: '', deliveryAddress: '' });
+  const [personalDataForm, setPersonalDataForm] = useState({ name: '', phone: '', email: '', deliveryAddress: '', taxCode: '' });
   const [isSavingPersonalData, setIsSavingPersonalData] = useState(false);
   const [emailChangeMsg, setEmailChangeMsg] = useState<string | null>(null);
 
@@ -531,6 +531,7 @@ const Profile: React.FC = () => {
                 phone: currentUser?.phone || '',
                 email: currentUser?.email || '',
                 deliveryAddress: currentUser?.deliveryAddress || '',
+                taxCode: currentUser?.taxCode || '',
               });
               setEmailChangeMsg(null);
               setEditingPersonalData(v => !v);
@@ -563,6 +564,19 @@ const Profile: React.FC = () => {
                   onChange={e => setPersonalDataForm(f => ({ ...f, phone: e.target.value }))}
                   className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
                 />
+              </div>
+              {/* Codice Fiscale */}
+              <div className="space-y-1.5">
+                <label className={`text-[10px] font-black uppercase tracking-wider ${settings.isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>Codice Fiscale</label>
+                <input
+                  type="text"
+                  placeholder="RSSMRA80A01H501U"
+                  maxLength={16}
+                  value={personalDataForm.taxCode}
+                  onChange={e => setPersonalDataForm(f => ({ ...f, taxCode: e.target.value.toUpperCase() }))}
+                  className={`w-full p-3.5 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm tracking-widest font-mono ${settings.isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                />
+                <p className={`text-[9px] font-medium px-1 ${settings.isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Utilizzato per calcolare automaticamente la data di nascita nel report medico</p>
               </div>
               {/* Email change */}
               <div className="space-y-1.5">
@@ -601,6 +615,7 @@ const Profile: React.FC = () => {
                     name: personalDataForm.name,
                     phone: personalDataForm.phone,
                     deliveryAddress: personalDataForm.deliveryAddress,
+                    taxCode: personalDataForm.taxCode,
                   });
                   // Change email if it changed
                   const emailChanged = personalDataForm.email && personalDataForm.email !== currentUser?.email;

@@ -9,6 +9,23 @@ import { usePharmaviaStore } from '../store';
 import { UserRole } from '../types';
 import { format } from 'date-fns';
 
+// ── Security helpers ──────────────────────────────────────────────────────────
+function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+function safeUrl(url: string): string | null {
+  try {
+    const u = new URL(url.startsWith('http') ? url : 'https://' + url);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.href;
+    return null;
+  } catch { return null; }
+}
+
 // ── Opening-hours popup formatter ─────────────────────────────────────────────
 // The DB stores opening_hours as a JSON string like:
 // {"lun":{"open":true,"from":"08:30","to":"12:30","from2":"15:30","to2":"19:30"},...}

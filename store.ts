@@ -131,7 +131,7 @@ interface PharmaviaState {
   unlinkPharmacy: () => Promise<{ success: boolean; error?: string }>;
   immediateDisconnect: () => Promise<{ success: boolean; error?: string }>;
   updateHubPatient: (userId: string, updates: { phone?: string; loyaltyCardNumber?: string }) => Promise<{ success: boolean; error?: string }>;
-  updateMyProfile: (updates: { phone?: string; deliveryAddress?: string; name?: string; notifyHubPosts?: boolean }) => Promise<{ success: boolean; error?: string }>;
+  updateMyProfile: (updates: { phone?: string; deliveryAddress?: string; name?: string; notifyHubPosts?: boolean; taxCode?: string }) => Promise<{ success: boolean; error?: string }>;
 
   addOffer: (pharmacyId: string, title: string, desc: string, isPrivate: boolean, link?: string, imageUrl?: string, imageFit?: string, imageCropY?: number) => Promise<void>;
   updateOffer: (id: string, updates: Partial<PharmacyOffer>) => Promise<void>;
@@ -2434,6 +2434,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         if (updates.deliveryAddress !== undefined) dbUpdates.delivery_address = updates.deliveryAddress || null;
         if (updates.name !== undefined) dbUpdates.name = updates.name || null;
         if (updates.notifyHubPosts !== undefined) dbUpdates.notify_hub_posts = updates.notifyHubPosts;
+        if (updates.taxCode !== undefined) dbUpdates.tax_code = updates.taxCode.toUpperCase() || null;
 
         const { error } = await supabase.from('profiles').update(dbUpdates).eq('id', user.id);
         if (error) return { success: false, error: error.message };
@@ -2446,6 +2447,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             ...('deliveryAddress' in updates ? { deliveryAddress: updates.deliveryAddress } : {}),
             ...('name' in updates ? { name: updates.name || state.currentUser.name } : {}),
             ...('notifyHubPosts' in updates ? { notifyHubPosts: updates.notifyHubPosts } : {}),
+            ...('taxCode' in updates ? { taxCode: updates.taxCode?.toUpperCase() } : {}),
           } : state.currentUser
         }));
 
