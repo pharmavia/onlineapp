@@ -233,6 +233,8 @@ const AdminDashboard: React.FC = () => {
   }, [activeTab, activeHubs]);
 
   const handleSaveHubIntegration = async (hubId: string) => {
+    // Defense-in-depth: component is only rendered for SUPER_ADMIN but guard anyway
+    if (!pharmacies.some(p => p.id === hubId)) return;
     setSavingHubId(hubId);
     const f = hubIntForms[hubId];
     await updatePharmacy(hubId, { webhookUrl: f.webhookUrl || undefined, supportsDelivery: f.supportsDelivery, deliveryRadius: f.deliveryRadius });
@@ -252,6 +254,10 @@ const AdminDashboard: React.FC = () => {
 
   const handleSaveUser = async () => {
     if (!editingUserId) return;
+    // Defense-in-depth: only SUPER_ADMIN may write to another user's profile.
+    // The RLS policy (is_super_admin()) enforces this at the DB level too.
+    const me = usePharmaviaStore.getState().currentUser;
+    if (me?.role !== UserRole.SUPER_ADMIN) return;
     setIsSavingUser(true); setUserEditError('');
     const { error } = await supabase.from('profiles').update({
       name: editUserForm.name.trim() || null,
@@ -347,10 +353,7 @@ const AdminDashboard: React.FC = () => {
     doc.save('pharmavia_network_report_'+fmt(now,'yyyyMMdd')+'.pdf');
   };
 
-  const handleAction = async () => {
-    setError(''); setSuccess('');
-    if (coordsInvalid) { setError("COORDINATE GPS NON VALIDE"); return; }
-    setIsLoading(true);
+  const handleAction = async () => {\n    setError(''); setSuccess('');\n    if (coordsInvalid) { setError("COORDINATE GPS NON VALIDE"); return; }\n    setIsLoading(true);
     try {
       if (editingPh) {
         if (form.isArchived !== editingPh.isArchived) {

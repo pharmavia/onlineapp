@@ -2268,6 +2268,11 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         return { id: data.pharmacyId };
       },
       updatePharmacy: async (id, updates) => {
+        const caller = get().currentUser;
+        // Block non-admin callers before hitting the DB
+        if (!caller || (caller.role !== UserRole.SUPER_ADMIN && caller.role !== UserRole.PHARMACY_ADMIN)) {
+          return { success: false, error: 'Insufficient permissions' };
+        }
         const dbUpdates: any = {};
         if (updates.name !== undefined) dbUpdates.name = updates.name;
         if (updates.address !== undefined) dbUpdates.address = updates.address;
@@ -2289,14 +2294,21 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         return { success: true };
       },
       suspendUser: async (userId, isSuspended) => {
+        const caller = get().currentUser;
+        // Only SUPER_ADMIN can suspend any user; PHARMACY_ADMIN can only suspend their own patients
+        if (!caller || (caller.role !== UserRole.SUPER_ADMIN && caller.role !== UserRole.PHARMACY_ADMIN)) return;
         await supabase.from('profiles').update({ status: isSuspended ? 'suspended' : 'active' }).eq('id', userId);
         await get().fetchInitialData();
       },
       suspendPharmacy: async (id, isSuspended) => {
+        const caller = get().currentUser;
+        if (!caller || (caller.role !== UserRole.SUPER_ADMIN && caller.role !== UserRole.PHARMACY_ADMIN)) return;
         await supabase.from('pharmacies').update({ status: isSuspended ? 'suspended' : 'active' }).eq('id', id);
         await get().fetchInitialData();
       },
       restorePharmacy: async (id) => {
+        const caller = get().currentUser;
+        if (!caller || (caller.role !== UserRole.SUPER_ADMIN && caller.role !== UserRole.PHARMACY_ADMIN)) return;
         await supabase.from('pharmacies').update({ is_archived: false, status: 'active' }).eq('id', id);
         await get().fetchInitialData();
       },

@@ -294,7 +294,17 @@ END; $$;
 
 CREATE OR REPLACE FUNCTION public.is_super_admin()
 RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT COALESCE((auth.jwt() -> 'app_metadata' ->> 'role') = 'SUPER_ADMIN', false)
+  -- Check both app_metadata (if manually set via Supabase Admin API) and the
+  -- profiles.role column (set by the admin dashboard or handle_new_user trigger).
+  -- Using SECURITY DEFINER so we can read profiles without RLS restrictions.
+  SELECT COALESCE(
+    (auth.jwt() -> 'app_metadata' ->> 'role') = 'SUPER_ADMIN'
+    OR EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role = 'SUPER_ADMIN'
+    ),
+    false
+  )
 $$;
 
 CREATE OR REPLACE FUNCTION public.find_patient_by_code(p_code TEXT)
@@ -550,9 +560,9 @@ CREATE POLICY profiles_pharmacy_admin_self_update ON public.profiles FOR UPDATE
     AND role = 'PHARMACY_ADMIN'
   );
 CREATE POLICY profiles_delete   ON public.profiles FOR DELETE USING (auth.uid() = id);
-CREATE POLICY profiles_super_admin_read   ON public.profiles FOR SELECT USING ((auth.jwt()->'app_metadata'->>'role') = 'SUPER_ADMIN');
-CREATE POLICY profiles_super_admin_update ON public.profiles FOR UPDATE USING ((auth.jwt()->'app_metadata'->>'role') = 'SUPER_ADMIN');
-CREATE POLICY profiles_super_admin_delete ON public.profiles FOR DELETE USING ((auth.jwt()->'app_metadata'->>'role') = 'SUPER_ADMIN');
+CREATE POLICY profiles_super_admin_read   ON public.profiles FOR SELECT USING (public.is_super_admin());
+CREATE POLICY profiles_super_admin_update ON public.profiles FOR UPDATE USING (public.is_super_admin());
+CREATE POLICY profiles_super_admin_delete ON public.profiles FOR DELETE USING (public.is_super_admin());
 CREATE POLICY profiles_pharmacy_admin_update ON public.profiles FOR UPDATE USING (
   EXISTS (SELECT 1 FROM public.licenses l JOIN public.pharmacies ph ON l.pharmacy_id = ph.id
           WHERE ph.admin_id = auth.uid() AND LOWER(TRIM(l.patient_email)) = LOWER(TRIM(profiles.email)))
@@ -632,7 +642,9 @@ CREATE POLICY caregiver_requests_super_admin ON public.caregiver_requests FOR AL
 -- Require authentication: anon callers cannot enumerate pharmacy data
 -- (webhook_url, admin_id, license counts must not be publicly readable).
 CREATE POLICY pharmacies_read   ON public.pharmacies FOR SELECT USING (auth.uid() IS NOT NULL);
-CREATE POLICY pharmacies_insert ON public.pharmacies FOR INSERT WITH CHECK (auth.uid() = admin_id);
+-- Only SUPER_ADMIN can insert pharmacies directly; all provisioning goes through
+-- the assign-license Edge Function which uses the service role key and bypasses RLS.
+CREATE POLICY pharmacies_insert ON public.pharmacies FOR INSERT WITH CHECK (public.is_super_admin());
 CREATE POLICY pharmacies_update ON public.pharmacies FOR UPDATE USING (auth.uid() = admin_id);
 CREATE POLICY pharmacies_delete ON public.pharmacies FOR DELETE USING (auth.uid() = admin_id);
 CREATE POLICY pharmacies_super_admin ON public.pharmacies FOR ALL USING (public.is_super_admin()) WITH CHECK (public.is_super_admin());

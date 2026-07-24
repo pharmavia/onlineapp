@@ -113,3 +113,45 @@ CREATE POLICY profiles_pharmacy_admin_self_update ON public.profiles FOR UPDATE
 --   SELECT COUNT(*) FROM pharmacies;  -- expect 0
 --   SELECT COUNT(*) FROM offers;      -- expect 0
 -- ----------------------------------------------------------------
+
+-- ================================================================
+-- 2026-07-24 — Security Hardening (run on live DB)
+-- ================================================================
+
+-- FIX E: is_super_admin() — was checking app_metadata.role ONLY.
+-- Supabase does NOT auto-populate app_metadata from profiles.role,
+-- so the function returned false for all users unless app_metadata
+-- was manually set via the Admin API.  The fix checks BOTH so the
+-- function works correctly with just profiles.role = 'SUPER_ADMIN'.
+-- SECURITY DEFINER is retained so the profile lookup bypasses RLS.
+CREATE OR REPLACE FUNCTION public.is_super_admin()
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COALESCE(
+    (auth.jwt() -> 'app_metadata' ->> 'role') = 'SUPER_ADMIN'
+    OR EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role = 'SUPER_ADMIN'
+    ),
+    false
+  )
+$$;
+
+-- FIX F: pharmacies_insert — was: WITH CHECK (auth.uid() = admin_id),
+-- which allowed ANY authenticated user to insert a pharmacy row with
+-- themselves as admin_id, polluting the table and potentially
+-- leveraging PHARMACY_ADMIN code paths if RLS was misconfigured.
+-- Now only SUPER_ADMIN can insert directly; all real provisioning
+-- goes through the assign-license Edge Function (service role key).
+DROP POLICY IF EXISTS pharmacies_insert ON public.pharmacies;
+CREATE POLICY pharmacies_insert ON public.pharmacies
+  FOR INSERT WITH CHECK (public.is_super_admin());
+
+-- FIX G: profiles super-admin policies were inlining the broken
+-- app_metadata check directly instead of using is_super_admin().
+-- Replace all three with the corrected helper.
+DROP POLICY IF EXISTS profiles_super_admin_read   ON public.profiles;
+DROP POLICY IF EXISTS profiles_super_admin_update ON public.profiles;
+DROP POLICY IF EXISTS profiles_super_admin_delete ON public.profiles;
+CREATE POLICY profiles_super_admin_read   ON public.profiles FOR SELECT USING (public.is_super_admin());
+CREATE POLICY profiles_super_admin_update ON public.profiles FOR UPDATE USING (public.is_super_admin());
+CREATE POLICY profiles_super_admin_delete ON public.profiles FOR DELETE USING (public.is_super_admin());
