@@ -240,35 +240,141 @@ const PharmacyDashboard: React.FC = () => {
     }
   };
 
-  const exportRefillsPDF = async () => {
-    const { default: jsPDF } = await import('jspdf');
+  const exportRefillsPDF = async (mode: 'active' | 'archive' = 'archive') => {
+    const { jsPDF } = await import('jspdf');
     const { default: autoTable } = await import('jspdf-autotable');
-    
-    const doc = new jsPDF();
-    doc.setFontSize(18);
-    doc.text(`Archivio Refill - ${myPharmacy?.name || 'Farmacia'}`, 14, 22);
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text(`Generato il: ${format(new Date(), 'dd/MM/yyyy HH:mm')}`, 14, 30);
-    
-    const tableData = archivedRefills.map(r => [
-      r.patientName,
-      r.medicationName,
-      r.dosage,
-      format(r.timestamp, 'dd/MM/yyyy HH:mm'),
-      r.status === 'CANCELLED' ? 'NON RITIRATO' : 'RITIRATO'
-    ]);
-    
+
+    const PW = 210, PH = 297, ML = 14, CW = 182, HDRH = 22, BOT = 16;
+    const EME: [number,number,number] = [16, 185, 129];
+    const DARK: [number,number,number] = [30, 41, 59];
+    const MUTE: [number,number,number] = [148, 163, 184];
+    const LINE: [number,number,number] = [226, 232, 240];
+    const WHT: [number,number,number] = [255, 255, 255];
+    const ALTB: [number,number,number] = [248, 250, 252];
+    const now = new Date();
+    const data = mode === 'active' ? activeRefills : archivedRefills;
+    const title = mode === 'active' ? 'ORDINI ATTIVI' : 'ARCHIVIO ORDINI';
+
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+
+    const drawHeader = (page: number, total: number) => {
+      doc.setFillColor(...EME); doc.rect(0, 0, PW, HDRH - 2, 'F');
+      doc.setFillColor(12, 160, 110); doc.rect(0, HDRH - 2, PW, 2, 'F');
+      doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(...WHT);
+      doc.text(title, ML, 11);
+      doc.setFontSize(6.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(200, 240, 220);
+      doc.text('Gestione Ordini & Consegne', ML, 17);
+      doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(...WHT);
+      doc.text('PharmaVia', PW - ML, 11, { align: 'right' });
+      doc.setFontSize(6.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(200, 240, 220);
+      doc.text('Pag. ' + page + ' / ' + total, PW - ML, 17, { align: 'right' });
+    };
+    const drawFooter = () => {
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.2);
+      doc.line(ML, PH - 9, PW - ML, PH - 9);
+      doc.setFontSize(6); doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTE);
+      doc.text('PharmaVia  —  Documento riservato ad uso interno della farmacia.', PW / 2, PH - 6, { align: 'center' });
+    };
+
+    drawHeader(1, 1);
+
+    // Pharmacy info block
+    const sy = HDRH + 4;
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.35);
+    doc.rect(ML, sy, CW, 22, 'S');
+    doc.setFillColor(...EME); doc.rect(ML, sy, 2.5, 22, 'F');
+    doc.setFontSize(6.5); doc.setFont('helvetica', 'bold'); doc.setTextColor(...EME);
+    doc.text('FARMACIA', ML + 5, sy + 5);
+    doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor(...DARK);
+    doc.text(myPharmacy?.name || '—', ML + 5, sy + 12);
+    doc.setFontSize(7); doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTE);
+    const phInfo = [myPharmacy?.address, myPharmacy?.phone].filter(Boolean).join('  ·  ');
+    doc.text(phInfo || '—', ML + 5, sy + 18);
+    doc.setFontSize(6); doc.setFont('helvetica', 'italic'); doc.setTextColor(...MUTE);
+    doc.text('Generato: ' + format(now, 'dd MMMM yyyy HH:mm', { locale: it }), PW - ML, sy + 5, { align: 'right' });
+    doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.setTextColor(...DARK);
+    doc.text(data.length + ' ordini', PW - ML, sy + 14, { align: 'right' });
+
+    let y = sy + 28;
+
+    // Summary stats (active mode only)
+    if (mode === 'active') {
+      const pending = data.filter(r => r.status === 'PENDING').length;
+      const ready   = data.filter(r => r.status === 'READY').length;
+      const deliv   = data.filter(r => r.fulfillmentType === 'DELIVERY').length;
+      const stats = [
+        { label: 'In attesa', value: pending },
+        { label: 'Pronti',    value: ready   },
+        { label: 'Consegne', value: deliv    },
+      ];
+      const sw = (CW - 8) / 3;
+      stats.forEach((s, i) => {
+        const sx = ML + i * (sw + 4);
+        doc.setFillColor(...ALTB); doc.setDrawColor(...LINE); doc.setLineWidth(0.2);
+        doc.rect(sx, y, sw, 15, 'FD');
+        doc.setFontSize(15); doc.setFont('helvetica', 'bold'); doc.setTextColor(...DARK);
+        doc.text(String(s.value), sx + sw / 2, y + 10, { align: 'center' });
+        doc.setFontSize(6); doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTE);
+        doc.text(s.label.toUpperCase(), sx + sw / 2, y + 14, { align: 'center' });
+      });
+      y += 21;
+    }
+
+    // Main orders table
     autoTable(doc, {
-      startY: 40,
-      head: [['Paziente', 'Farmaco', 'Dosaggio', 'Data Ritiro', 'Stato']],
-      body: tableData,
-      theme: 'grid',
-      headStyles: { fillColor: [16, 185, 129] },
-      styles: { fontSize: 9 }
+      startY: y,
+      head: [['Paziente', 'Farmaco / Dosaggio', 'Tipo', 'Data', 'Stato']],
+      body: data.map(r => [
+        r.patientName,
+        r.medicationName + (r.dosage ? '\n' + r.dosage : ''),
+        r.fulfillmentType === 'DELIVERY' ? 'Consegna' : 'Ritiro',
+        format(r.timestamp, 'dd/MM/yyyy HH:mm'),
+        mode === 'active'
+          ? (r.status === 'PENDING' ? 'In attesa' : r.status === 'READY' ? 'Pronto' : r.status)
+          : (r.status === 'CANCELLED' ? 'Annullato' : r.status === 'DELIVERED' ? 'Consegnato' : 'Ritirato'),
+      ]),
+      theme: 'striped',
+      margin: { top: HDRH + 4, left: ML, right: ML, bottom: BOT },
+      headStyles: { fillColor: DARK, textColor: WHT, fontSize: 7, fontStyle: 'bold', cellPadding: 2.5 },
+      bodyStyles: { fontSize: 7.5, cellPadding: 2.5, textColor: DARK },
+      alternateRowStyles: { fillColor: ALTB },
+      columnStyles: {
+        0: { cellWidth: 40, fontStyle: 'bold' },
+        1: { cellWidth: 58 },
+        2: { cellWidth: 22, halign: 'center' },
+        3: { cellWidth: 30 },
+        4: { cellWidth: 32, halign: 'center' },
+      },
     });
-    
-    doc.save(`archivio_refill_${format(new Date(), 'yyyyMMdd')}.pdf`);
+
+    // Delivery addresses appendix (active mode)
+    if (mode === 'active') {
+      const deliveries = data.filter(r => r.fulfillmentType === 'DELIVERY' && r.deliveryAddress);
+      if (deliveries.length > 0) {
+        let iy = ((doc as any).lastAutoTable?.finalY ?? 0) + 10;
+        if (iy + deliveries.length * 7 + 10 > PH - BOT) { doc.addPage(); iy = HDRH + 4; }
+        doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.setTextColor(...DARK);
+        doc.text('Indirizzi di consegna', ML, iy);
+        doc.setDrawColor(...LINE); doc.setLineWidth(0.2);
+        doc.line(ML, iy + 2, PW - ML, iy + 2);
+        iy += 7;
+        deliveries.forEach(r => {
+          doc.setFontSize(7); doc.setFont('helvetica', 'bold'); doc.setTextColor(...DARK);
+          doc.text(r.patientName + ':', ML, iy);
+          doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTE);
+          doc.text(r.deliveryAddress || '—', ML + 35, iy);
+          iy += 6;
+        });
+      }
+    }
+
+    // Redraw chrome on all pages
+    const np = doc.getNumberOfPages();
+    for (let p = 1; p <= np; p++) { doc.setPage(p); drawHeader(p, np); drawFooter(); }
+
+    doc.save(mode === 'active'
+      ? `ordini_attivi_${format(now, 'yyyyMMdd_HHmm')}.pdf`
+      : `archivio_ordini_${format(now, 'yyyyMMdd')}.pdf`);
   };
 
   const speak = (text: string) => {
@@ -360,7 +466,9 @@ const PharmacyDashboard: React.FC = () => {
            />
            <SidebarItem icon={Package} label="Refill Pendenti" active={activeTab === 'refills'} onClick={() => setActiveTab('refills')} count={activeRefills.length} isDarkMode={settings.isDarkMode} />
            <SidebarItem icon={TrendingUp} label="Marketing Hub" active={activeTab === 'marketing'} onClick={() => setActiveTab('marketing')} isDarkMode={settings.isDarkMode} />
-           <SidebarItem icon={Settings} label="Integrazione" active={activeTab === 'integration'} onClick={() => setActiveTab('integration')} isDarkMode={settings.isDarkMode} />
+           {currentUser?.role === UserRole.SUPER_ADMIN && (
+             <SidebarItem icon={Settings} label="Integrazione" active={activeTab === 'integration'} onClick={() => setActiveTab('integration')} isDarkMode={settings.isDarkMode} />
+           )}
         </nav>
         
         <div className="space-y-4">
@@ -725,14 +833,24 @@ const PharmacyDashboard: React.FC = () => {
 
                 {refillSubTab === 'active' ? (
                   <div className="space-y-6">
-                    <div className="relative group">
-                      <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-emerald-500 transition-colors" size={18} />
-                      <input 
-                        placeholder="Cerca per paziente o farmaco..." 
-                        value={refillSearch}
-                        onChange={e => setRefillSearch(e.target.value)}
-                        className={`w-full p-4 pl-12 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm shadow-sm ${settings.isDarkMode ? 'bg-slate-900 border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-200'}`}
-                      />
+                      <div className="flex flex-col md:flex-row gap-4">
+                      <div className="relative flex-1 group">
+                        <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-emerald-500 transition-colors" size={18} />
+                        <input 
+                          placeholder="Cerca per paziente o farmaco..." 
+                          value={refillSearch}
+                          onChange={e => setRefillSearch(e.target.value)}
+                          className={`w-full p-4 pl-12 rounded-xl border outline-none focus:border-emerald-500 font-semibold transition-all text-sm shadow-sm ${settings.isDarkMode ? 'bg-slate-900 border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-200'}`}
+                        />
+                      </div>
+                      <button
+                        onClick={() => exportRefillsPDF('active')}
+                        disabled={activeRefills.length === 0}
+                        className={`px-5 py-4 border rounded-xl font-bold text-[11px] uppercase tracking-wider flex items-center justify-center space-x-2 transition-all disabled:opacity-50 ${settings.isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-400' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        <FileText size={16} />
+                        <span>Export PDF</span>
+                      </button>
                     </div>
 
                     {/* Mobile card view */}
@@ -836,7 +954,7 @@ const PharmacyDashboard: React.FC = () => {
                         />
                       </div>
                       <button 
-                        onClick={exportRefillsPDF}
+                        onClick={() => exportRefillsPDF('archive')}
                         disabled={archivedRefills.length === 0}
                         className="px-6 py-4 bg-white border border-slate-200 text-slate-600 rounded-xl font-bold text-[11px] uppercase tracking-wider flex items-center justify-center space-x-2 hover:bg-slate-50 transition-all disabled:opacity-50"
                       >
@@ -1221,7 +1339,10 @@ const PharmacyDashboard: React.FC = () => {
               { icon: LayoutDashboard, label: 'Dashboard', tab: 'overview' as const, count: 0 },
               { icon: Package, label: 'Ordini', tab: 'refills' as const, count: activeRefills.length },
               { icon: Send, label: 'Bacheca', tab: 'marketing' as const, count: 0 },
-              { icon: Settings, label: 'Hub', tab: 'integration' as const, count: pendingRequests.length },
+              ...(currentUser?.role === UserRole.SUPER_ADMIN
+                ? [{ icon: Settings, label: 'Hub', tab: 'integration' as const, count: pendingRequests.length }]
+                : [{ icon: UserPlus, label: 'Licenze', tab: 'licenses' as const, count: pendingRequests.length }]
+              ),
             ] as const).map(({ icon: Icon, label, tab, count }) => (
               <button
                 key={tab}
