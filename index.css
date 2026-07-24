@@ -100,7 +100,7 @@
 }
 
 .modern-popup .leaflet-popup-content-wrapper {
-  @apply bg-white dark:bg-slate-800 rounded-3xl p-0 overflow-hidden shadow-2xl;
+  @apply bg-white rounded-3xl p-0 overflow-hidden shadow-2xl;
 }
 
 .modern-popup .leaflet-popup-content {
