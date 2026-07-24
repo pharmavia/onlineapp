@@ -126,7 +126,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
         vitals,
         medications,
         doses
-      }, reportPeriod, Array.from(selectedVitalTypes));
+      }, reportPeriod, Array.from(selectedVitalTypes), selectedMedId);
     } catch (error) {
       console.error('Error generating PDF:', error);
       setToast('Errore durante la generazione del PDF', 'error');

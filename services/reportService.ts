@@ -85,7 +85,7 @@ function drawFallbackLogo(doc: jsPDF, x: number, y: number, size: number) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Per-page chrome
 // ─────────────────────────────────────────────────────────────────────────────
-function drawPageHeader(doc: jsPDF, page: number, total: number, logoB64: string | null) {
+function drawPageHeader(doc: jsPDF, page: number, total: number) {
   // Background bar
   setC(doc, 'fill', EME);
   doc.rect(0, 0, PW, HDRH - 2, 'F');
@@ -93,22 +93,15 @@ function drawPageHeader(doc: jsPDF, page: number, total: number, logoB64: string
   setC(doc, 'fill', [12, 160, 110]);
   doc.rect(0, HDRH - 2, PW, 2, 'F');
 
-  // Logo (actual PNG if available, else geometric fallback)
-  if (logoB64) {
-    // The PNG has transparent bg: logo renders correctly on the emerald bar.
-    // Aspect ratio 1248:355 → at height 14mm, width ≈ 49mm
-    doc.addImage(logoB64, 'PNG', ML, 3, 49, 14);
-  } else {
-    drawFallbackLogo(doc, ML, 3, 14);
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
-    setC(doc, 'text', WHT);
-    doc.text('PharmaVia', ML + 17, 12);
-    doc.setFontSize(7);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(200, 240, 220);
-    doc.text('Gestione Terapia Farmacologica', ML + 17, 17.5);
-  }
+  // Brand name — logo is rendered in the patient block on white background
+  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  setC(doc, 'text', WHT);
+  doc.text('PharmaVia', ML, 12);
+  doc.setFontSize(7);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(200, 240, 220);
+  doc.text('La salute condivisa', ML, 17.5);
 
   // Document title (centred)
   doc.setFontSize(8.5);
@@ -135,8 +128,7 @@ function drawPageFooter(doc: jsPDF) {
   doc.setFont('helvetica', 'normal');
   setC(doc, 'text', MUTE);
   doc.text(
-    'PharmaVia  ·  Enisa Abazaj  ·  P.IVA IT02695860391  ·  supporto@pharmavia.it' +
-    '  —  Documento a uso clinico di supporto. Non sostituisce diagnosi o prescrizione medica.',
+    'PharmaVia  —  Documento a uso clinico di supporto. Non sostituisce diagnosi, prescrizione medica o parere di professionista sanitario.',
     PW / 2, y, { align: 'center' }
   );
 }
@@ -184,7 +176,7 @@ function subHead(doc: jsPDF, y: number, label: string, info: string): number {
 // ─────────────────────────────────────────────────────────────────────────────
 // Patient identification block
 // ─────────────────────────────────────────────────────────────────────────────
-function drawPatient(doc: jsPDF, patient: UserProfile, now: Date, period: string): number {
+function drawPatient(doc: jsPDF, patient: UserProfile, now: Date, period: string, logoB64: string | null): number {
   const sy = HDRH + 4;   // 26 mm
 
   // Box outline
@@ -248,11 +240,24 @@ function drawPatient(doc: jsPDF, patient: UserProfile, now: Date, period: string
   doc.setLineWidth(0.2);
   doc.line(c1 + 24, sy + 33.5, c2 + 50, sy + 33.5);
 
-  // Timestamp top-right
+  // Timestamp top-right — only if no logo, otherwise pushed down a bit
   doc.setFontSize(6);
   doc.setFont('helvetica', 'italic');
   setC(doc, 'text', MUTE);
-  doc.text('Generato: ' + format(now, 'dd MMMM yyyy  HH:mm', { locale: it }), PW - ML, sy + 5, { align: 'right' });
+  const tsY = logoB64 ? sy + 12 : sy + 5;
+  doc.text('Generato: ' + format(now, 'dd MMMM yyyy  HH:mm', { locale: it }), PW - ML, tsY, { align: 'right' });
+
+  // PharmaVia logo — top-right of the patient block (on white background)
+  if (logoB64) {
+    const lh = 8;                  // 8 mm height
+    const lw = lh * (1248 / 355); // aspect ratio 1248:355 ≈ 28 mm
+    const lx = PW - ML - lw;
+    const ly = sy + 2;
+    // Ensure a clean white canvas behind the transparent PNG
+    doc.setFillColor(255, 255, 255);
+    doc.rect(lx - 1, ly - 0.5, lw + 2, lh + 1, 'F');
+    doc.addImage(logoB64, 'PNG', lx, ly, lw, lh);
+  }
 
   return sy + 38;
 }
@@ -290,7 +295,8 @@ function tempLabel(v: number): string {
 export const generateHealthReport = async (
   data: ReportData,
   periodDays = 30,
-  selectedVitalTypes: VitalType[] = [VitalType.PRESSURE, VitalType.GLUCOSE, VitalType.WEIGHT, VitalType.TEMP]
+  selectedVitalTypes: VitalType[] = [VitalType.PRESSURE, VitalType.GLUCOSE, VitalType.WEIGHT, VitalType.TEMP],
+  selectedMedId = 'all'
 ) => {
   const { patient, vitals, medications, doses } = data;
   const now      = new Date();
@@ -302,13 +308,15 @@ export const generateHealthReport = async (
   const pMeds   = medications.filter(m => m.patientId === patient.id && !m.isArchived);
   const pArch   = medications.filter(m => m.patientId === patient.id && m.isArchived);
   const pDoses  = doses.filter(d => d.patientId === patient.id && d.date >= startStr);
+  // Medicines to show in adherence section — honours the user's filter
+  const reportMeds = selectedMedId === 'all' ? pMeds : pMeds.filter(m => m.id === selectedMedId);
 
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   // Load the actual logo (async, non-blocking — falls back gracefully)
   const logoB64 = await loadLogoBase64();
   // Placeholder header – re-drawn at end with correct total
-  drawPageHeader(doc, 1, 1, logoB64);
-  let y = drawPatient(doc, patient, now, period);
+  drawPageHeader(doc, 1, 1);
+  let y = drawPatient(doc, patient, now, period, logoB64);
 
   // ────────────────────────────────────────────────────────────────────────────
   // SEZIONE 1 — TERAPIA FARMACOLOGICA
@@ -366,19 +374,20 @@ export const generateHealthReport = async (
   y = fit(doc, y, 20);
   y = sectionHead(doc, y, '2', 'Aderenza Terapeutica — Ultimi ' + periodDays + ' Giorni');
 
-  if (pDoses.length > 0 && pMeds.length > 0) {
-    // Summary per medicine
+  if (reportMeds.length > 0) {
+    // Summary per medicine — aderenza calcolata solo su dosi completate (TAKEN/MISSED)
+    // Le dosi SCHEDULED (future/non ancora processate) non abbassano la percentuale
     autoTable(doc, {
       startY: y,
-      head: [['Farmaco', 'Dosaggio', 'Dosi Totali', 'Assunte', 'Saltate', 'Pianificate', 'Aderenza %']],
-      body: pMeds.map(med => {
-        const md = pDoses.filter(d => d.medicationId === med.id);
-        const taken  = md.filter(d => d.status === DoseStatus.TAKEN).length;
-        const missed = md.filter(d => d.status === DoseStatus.MISSED).length;
-        const sched  = md.filter(d => d.status === DoseStatus.SCHEDULED).length;
-        const total  = md.length;
-        const pct    = total > 0 ? Math.round((taken / total) * 100) : 100;
-        return [med.name, med.dosage, total, taken, missed, sched, pct + '%'];
+      head: [['Farmaco', 'Dosaggio', 'Dosi completate', 'Assunte', 'Saltate', 'Pianificate', 'Aderenza %']],
+      body: reportMeds.map(med => {
+        const md        = pDoses.filter(d => d.medicationId === med.id);
+        const completed = md.filter(d => d.status === DoseStatus.TAKEN || d.status === DoseStatus.MISSED);
+        const taken     = completed.filter(d => d.status === DoseStatus.TAKEN).length;
+        const missed    = completed.filter(d => d.status === DoseStatus.MISSED).length;
+        const sched     = md.filter(d => d.status === DoseStatus.SCHEDULED).length;
+        const pct       = completed.length > 0 ? Math.round((taken / completed.length) * 100) : null;
+        return [med.name, med.dosage, completed.length, taken, missed, sched, pct !== null ? pct + '%' : 'N/D'];
       }),
       theme: 'striped',
       margin: { left: ML, right: ML },
@@ -423,7 +432,7 @@ export const generateHealthReport = async (
       calColStyles[i + 1] = { cellWidth: calColW, halign: 'center', fontSize: 7 };
     }
 
-    const calRows: string[][] = pMeds.map(med => {
+    const calRows: string[][] = reportMeds.map(med => {
       const row = [med.name + '\n' + med.dosage];
       for (const day of dateList) {
         const dd = pDoses.filter(d => d.medicationId === med.id && d.date === day);
@@ -612,7 +621,7 @@ export const generateHealthReport = async (
   const np = doc.getNumberOfPages();
   for (let p = 1; p <= np; p++) {
     doc.setPage(p);
-    drawPageHeader(doc, p, np, logoB64);
+    drawPageHeader(doc, p, np);
     drawPageFooter(doc);
   }
 
