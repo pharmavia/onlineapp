@@ -93,30 +93,25 @@ function drawPageHeader(doc: jsPDF, page: number, total: number) {
   setC(doc, 'fill', [12, 160, 110]);
   doc.rect(0, HDRH - 2, PW, 2, 'F');
 
-  // Brand name — logo is rendered in the patient block on white background
-  doc.setFontSize(12);
+  // Left — document type
+  doc.setFontSize(9);
   doc.setFont('helvetica', 'bold');
   setC(doc, 'text', WHT);
-  doc.text('PharmaVia', ML, 12);
-  doc.setFontSize(7);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(200, 240, 220);
-  doc.text('La salute condivisa', ML, 17.5);
-
-  // Document title (centred)
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'bold');
-  setC(doc, 'text', WHT);
-  doc.text('DIARIO CLINICO', PW / 2, 10.5, { align: 'center' });
+  doc.text('DIARIO CLINICO', ML, 11);
   doc.setFontSize(6.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(200, 240, 220);
-  doc.text('Parametri Vitali & Aderenza Terapeutica', PW / 2, 16, { align: 'center' });
+  doc.text('Parametri Vitali & Aderenza Terapeutica', ML, 17);
 
-  // Page number (right)
-  doc.setFontSize(7);
+  // Right — brand + page number (logo lives in the patient block on white bg)
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'bold');
   setC(doc, 'text', WHT);
-  doc.text('Pag. ' + page + ' / ' + total, PW - ML, 10, { align: 'right' });
+  doc.text('PharmaVia', PW - ML, 11, { align: 'right' });
+  doc.setFontSize(6.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(200, 240, 220);
+  doc.text('Pag. ' + page + ' / ' + total, PW - ML, 17, { align: 'right' });
 }
 
 function drawPageFooter(doc: jsPDF) {
@@ -158,19 +153,14 @@ function sectionHead(doc: jsPDF, y: number, num: string, title: string): number 
 }
 
 // Sub-section label (for each vital type)
-function subHead(doc: jsPDF, y: number, label: string, info: string): number {
-  y = fit(doc, y, 16);
+function subHead(doc: jsPDF, y: number, label: string): number {
+  y = fit(doc, y, 12);
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
   setC(doc, 'text', DARK);
   doc.text(label, ML, y);
-  doc.setFontSize(6.5);
-  doc.setFont('helvetica', 'italic');
-  setC(doc, 'text', MID);
-  // Split long reference text to avoid overflow
-  const lines = doc.splitTextToSize(info, CW - 2) as string[];
-  lines.forEach((line, i) => doc.text(line, ML, y + 5 + i * 4));
-  return y + 5 + lines.length * 4 + 2;
+  doc.setFont('helvetica', 'normal');
+  return y + 7;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -182,11 +172,11 @@ function drawPatient(doc: jsPDF, patient: UserProfile, now: Date, period: string
   // Box outline
   setC(doc, 'draw', LINE);
   doc.setLineWidth(0.35);
-  doc.rect(ML, sy, CW, 34, 'S');
+  doc.rect(ML, sy, CW, 28, 'S');
 
   // Emerald left tab
   setC(doc, 'fill', EME);
-  doc.rect(ML, sy, 2.5, 34, 'F');
+  doc.rect(ML, sy, 2.5, 28, 'F');
 
   // Title
   doc.setFontSize(6.5);
@@ -231,21 +221,14 @@ function drawPatient(doc: jsPDF, patient: UserProfile, now: Date, period: string
   doc.text(patient.email || '—', c2, sy + 29);
   doc.text(period,                c3, sy + 29);
 
-  // Medico blank line
-  doc.setFontSize(6.5);
-  doc.setFont('helvetica', 'normal');
-  setC(doc, 'text', MUTE);
-  doc.text('Medico curante:', c1, sy + 33);
-  setC(doc, 'draw', LINE);
-  doc.setLineWidth(0.2);
-  doc.line(c1 + 24, sy + 33.5, c2 + 50, sy + 33.5);
-
   // Timestamp top-right — only if no logo, otherwise pushed down a bit
   doc.setFontSize(6);
   doc.setFont('helvetica', 'italic');
   setC(doc, 'text', MUTE);
-  const tsY = logoB64 ? sy + 12 : sy + 5;
-  doc.text('Generato: ' + format(now, 'dd MMMM yyyy  HH:mm', { locale: it }), PW - ML, tsY, { align: 'right' });
+  doc.setFontSize(6);
+  doc.setFont('helvetica', 'italic');
+  setC(doc, 'text', MUTE);
+  doc.text('Generato: ' + format(now, 'dd MMMM yyyy  HH:mm', { locale: it }), PW - ML, sy + 5, { align: 'right' });
 
   // PharmaVia logo — top-right of the patient block (on white background)
   if (logoB64) {
@@ -253,13 +236,13 @@ function drawPatient(doc: jsPDF, patient: UserProfile, now: Date, period: string
     const lw = lh * (1248 / 355); // aspect ratio 1248:355 ≈ 28 mm
     const lx = PW - ML - lw;
     const ly = sy + 2;
-    // Ensure a clean white canvas behind the transparent PNG
+    // White canvas behind transparent PNG
     doc.setFillColor(255, 255, 255);
     doc.rect(lx - 1, ly - 0.5, lw + 2, lh + 1, 'F');
     doc.addImage(logoB64, 'PNG', lx, ly, lw, lh);
   }
 
-  return sy + 38;
+  return sy + 33;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -337,7 +320,7 @@ export const generateHealthReport = async (
         m.totalDoses > 0 ? m.remainingDoses + ' / ' + m.totalDoses : '—',
       ]),
       theme: 'striped',
-      margin: { left: ML, right: ML },
+      margin: { top: HDRH + 4, left: ML, right: ML, bottom: BOT },
       headStyles: {
         fillColor: DARK, textColor: WHT,
         fontSize: 7, fontStyle: 'bold', cellPadding: 2.5,
@@ -390,7 +373,7 @@ export const generateHealthReport = async (
         return [med.name, med.dosage, completed.length, taken, missed, sched, pct !== null ? pct + '%' : 'N/D'];
       }),
       theme: 'striped',
-      margin: { left: ML, right: ML },
+      margin: { top: HDRH + 4, left: ML, right: ML, bottom: BOT },
       headStyles: {
         fillColor: DARK, textColor: WHT,
         fontSize: 7, fontStyle: 'bold', cellPadding: 2.5,
@@ -451,7 +434,7 @@ export const generateHealthReport = async (
       head: [['Farmaco / Dosaggio', ...dateLabels]],
       body: calRows,
       theme: 'grid',
-      margin: { left: ML, right: ML },
+      margin: { top: HDRH + 4, left: ML, right: ML, bottom: BOT },
       headStyles: {
         fillColor: [245, 247, 250] as RGB,
         textColor: MID,
@@ -475,26 +458,10 @@ export const generateHealthReport = async (
     y = sectionHead(doc, y, '3', 'Parametri Vitali — Ultimi ' + periodDays + ' Giorni');
 
     const vitalDefs = [
-      {
-        type: VitalType.PRESSURE,
-        label: 'Pressione Arteriosa',
-        ref: 'Valori di riferimento  —  Ottimale: <120/<80 mmHg  ·  Normale: <130/<80  ·  Alto-normale: 130-139/85-89  ·  Ipertensione grado 1: 140-159/90-99  ·  Grado 2+: ≥160/≥100',
-      },
-      {
-        type: VitalType.GLUCOSE,
-        label: 'Glicemia',
-        ref: 'Valori di riferimento (digiuno)  —  Normale: 70-100 mg/dL  ·  Pre-diabete: 101-125  ·  Iperglicemia: ≥126  ·  Ipoglicemia: <70',
-      },
-      {
-        type: VitalType.WEIGHT,
-        label: 'Peso Corporeo',
-        ref: 'Registrare la statura per il calcolo dell\'IMC.',
-      },
-      {
-        type: VitalType.TEMP,
-        label: 'Temperatura Corporea',
-        ref: 'Valori di riferimento  —  Normale: 36.1-37.2°C  ·  Subfebbre: 37.3-37.5°C  ·  Febbre: >37.5°C  ·  Ipotermia: <36.1°C',
-      },
+      { type: VitalType.PRESSURE, label: 'Pressione Arteriosa' },
+      { type: VitalType.GLUCOSE,  label: 'Glicemia' },
+      { type: VitalType.WEIGHT,   label: 'Peso Corporeo' },
+      { type: VitalType.TEMP,     label: 'Temperatura Corporea' },
     ].filter(d => selectedVitalTypes.includes(d.type));
 
     for (const vd of vitalDefs) {
@@ -502,8 +469,8 @@ export const generateHealthReport = async (
         .filter(v => v.type === vd.type && v.timestamp >= start.getTime())
         .sort((a, b) => b.timestamp - a.timestamp);
 
-      y = fit(doc, y, 24);
-      y = subHead(doc, y, vd.label, vd.ref);
+      y = fit(doc, y, 20);
+      y = subHead(doc, y, vd.label);
 
       if (recs.length === 0) {
         doc.setFontSize(7.5); setC(doc, 'text', MUTE);
@@ -539,20 +506,20 @@ export const generateHealthReport = async (
         const t = format(new Date(v.timestamp), 'HH:mm');
         if (vd.type === VitalType.PRESSURE) {
           const bp = parseBP(v);
-          if (!bp) return [d, t, v.value + ' mmHg', '120 / 80', '—'];
-          return [d, t, bp.sys + ' / ' + bp.dia, '120 / 80', bpLabel(bp.sys, bp.dia)];
+          if (!bp) return [d, t, v.value + ' mmHg', '—'];
+          return [d, t, bp.sys + ' / ' + bp.dia + ' mmHg', bpLabel(bp.sys, bp.dia)];
         }
-        if (vd.type === VitalType.GLUCOSE) return [d, t, v.value + ' mg/dL', '70 – 100', glucoseLabel(v.value)];
-        if (vd.type === VitalType.WEIGHT)  return [d, t, v.value + ' kg', '—', '—'];
-        return [d, t, v.value + ' °C', '36.1 – 37.2', tempLabel(v.value)];
+        if (vd.type === VitalType.GLUCOSE) return [d, t, v.value + ' mg/dL', glucoseLabel(v.value)];
+        if (vd.type === VitalType.WEIGHT)  return [d, t, v.value + ' kg', '—'];
+        return [d, t, v.value + ' °C', tempLabel(v.value)];
       });
 
       autoTable(doc, {
         startY: y,
-        head: [['Data', 'Ora', 'Valore', 'Riferimento', 'Valutazione clinica']],
+        head: [['Data', 'Ora', 'Valore', 'Valutazione clinica']],
         body: tRows,
         theme: 'striped',
-        margin: { left: ML, right: ML },
+        margin: { top: HDRH + 4, left: ML, right: ML, bottom: BOT },
         headStyles: {
           fillColor: DARK, textColor: WHT,
           fontSize: 7, fontStyle: 'bold', cellPadding: 2,
@@ -562,9 +529,8 @@ export const generateHealthReport = async (
         columnStyles: {
           0: { cellWidth: 22 },
           1: { cellWidth: 14 },
-          2: { cellWidth: 32, fontStyle: 'bold' },
-          3: { cellWidth: 28, textColor: MID },
-          4: { cellWidth: 86 },
+          2: { cellWidth: 36, fontStyle: 'bold' },
+          3: { cellWidth: 110 },
         },
       });
       y = cy(doc) + 4;
@@ -590,13 +556,16 @@ export const generateHealthReport = async (
   // ────────────────────────────────────────────────────────────────────────────
   // SEZIONE 4 — NOTE DEL MEDICO
   // ────────────────────────────────────────────────────────────────────────────
-  y = fit(doc, y, 40);
-  y = sectionHead(doc, y, '4', 'Note del Medico  (da compilare in visita)');
+  y = fit(doc, y, 50);
+  y = sectionHead(doc, y, '4', 'Note');
 
+  // Open note box — any doctor, pharmacist or healthcare professional can write here
   setC(doc, 'draw', LINE);
-  doc.setLineWidth(0.2);
-  for (let i = 0; i < 6; i++) {
-    doc.line(ML, y + i * 7 + 5, PW - ML, y + i * 7 + 5);
+  doc.setLineWidth(0.25);
+  doc.rect(ML, y, CW, 44, 'S');
+  for (let i = 0; i < 5; i++) {
+    doc.setLineWidth(0.15);
+    doc.line(ML + 3, y + 8 + i * 7, ML + CW - 3, y + 8 + i * 7);
   }
   y += 50;
 
