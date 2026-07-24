@@ -29,6 +29,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
 
   const [reportMode, setReportMode] = useState<'VITALS' | 'ADHERENCE'>('VITALS');
   const [selectedMedId, setSelectedMedId] = useState<string>('all');
+  const [reportPeriod, setReportPeriod] = useState<7 | 14 | 30 | 60 | 90>(30);
   const [showInput, setShowInput] = useState(false);
   const [showMedFilter, setShowMedFilter] = useState(false);
   const [inputValue, setInputValue] = useState('');
@@ -123,7 +124,7 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
         vitals,
         medications,
         doses
-      });
+      }, reportPeriod);
     } catch (error) {
       console.error('Error generating PDF:', error);
       setToast('Errore durante la generazione del PDF', 'error');
@@ -256,6 +257,24 @@ const Salute: React.FC<SaluteProps> = ({ onBack }) => {
             )}
         </div>
       </header>
+
+      {/* Period selector — controls both chart range and PDF report period */}
+      <div className="flex items-center space-x-2 px-1">
+        <span className={`text-[9px] font-black uppercase tracking-widest opacity-40 ${textColor} shrink-0`}>PDF:</span>
+        {([7, 14, 30, 60, 90] as const).map(p => (
+          <button
+            key={p}
+            onClick={() => setReportPeriod(p)}
+            className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all active:scale-95 ${
+              reportPeriod === p
+                ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
+                : settings.isDarkMode ? 'bg-white/5 text-white/40' : 'bg-slate-100 text-slate-400'
+            }`}
+          >
+            {p}g
+          </button>
+        ))}
+      </div>
 
       {!hasViewPermission ? (
         <div className={`p-10 rounded-3xl border ${borderColor} ${cardBg} text-center space-y-6 shadow-xl`}>

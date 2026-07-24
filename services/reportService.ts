@@ -1,650 +1,661 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { format, subDays, eachDayOfInterval, parseISO, differenceInYears } from 'date-fns';
+import { format, subDays, differenceInYears } from 'date-fns';
 import { it } from 'date-fns/locale/it';
 import { VitalRecord, Medication, Dose, UserProfile, VitalType, DoseStatus } from '../types';
 import { extractBirthDateFromCF } from '../utils/codiceFiscale';
 
-interface ReportData {
+export interface ReportData {
   patient: UserProfile;
   vitals: VitalRecord[];
   medications: Medication[];
   doses: Dose[];
 }
 
-// ── Colours ──────────────────────────────────────────────────────────────────
-const C = {
-  primary:    [16,  185, 129] as [number, number, number],  // emerald-500
-  darkBg:     [15,  23,  42]  as [number, number, number],  // slate-900
-  sectionBg:  [241, 245, 249] as [number, number, number],  // slate-100
-  headerText: [255, 255, 255] as [number, number, number],
-  bodyText:   [30,  41,  59]  as [number, number, number],  // slate-800
-  mutedText:  [100, 116, 139] as [number, number, number],  // slate-500
-  border:     [203, 213, 225] as [number, number, number],  // slate-300
-  white:      [255, 255, 255] as [number, number, number],
-  red:        [239, 68,  68]  as [number, number, number],
-  amber:      [245, 158, 11]  as [number, number, number],
-  green:      [34,  197, 94]  as [number, number, number],
-  blue:       [59,  130, 246] as [number, number, number],
-};
+// ─────────────────────────────────────────────────────────────────────────────
+// Layout constants
+// ─────────────────────────────────────────────────────────────────────────────
+const PW   = 210;           // page width mm
+const PH   = 297;           // page height mm
+const ML   = 14;            // left/right margin
+const CW   = PW - ML * 2;  // content width = 182
+const HDRH = 20;            // header band height + gap (content starts at HDRH+4)
+const BOT  = 18;            // bottom safe zone for footer
 
-const PAGE_W = 210;
-const PAGE_H = 297;
-const MARGIN = 14;
-const CONTENT_W = PAGE_W - MARGIN * 2;
+// ─────────────────────────────────────────────────────────────────────────────
+// Colour palette (RGB tuples)
+// ─────────────────────────────────────────────────────────────────────────────
+type RGB = [number, number, number];
+const EMERALD: RGB = [16,  185, 129];
+const BLUE:    RGB = [59,  130, 246];
+const INDIGO:  RGB = [99,  102, 241];
+const SLATE:   RGB = [30,   41,  59];
+const MUTED:   RGB = [100, 116, 139];
+const BORDER:  RGB = [203, 213, 225];
+const LITE:    RGB = [241, 245, 249];
+const WHITE:   RGB = [255, 255, 255];
+const GREEN:   RGB = [22,  163,  74];
+const AMBER:   RGB = [217, 119,   6];
+const RED:     RGB = [220,  38,  38];
+const AMBER_BG: RGB = [254, 252, 232];
+const AMBER_BD: RGB = [251, 191,  36];
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// Helpers
+// ─────────────────────────────────────────────────────────────────────────────
 
-function getY(doc: jsPDF): number {
+function cy(doc: jsPDF): number {
   return (doc as any).lastAutoTable?.finalY ?? 0;
 }
 
+/** Return Y after new page. Content always starts below header band. */
 function newPage(doc: jsPDF): number {
   doc.addPage();
-  return MARGIN;
+  return HDRH + 6;   // 26 – safely below the 20mm header
 }
 
-function ensureSpace(doc: jsPDF, y: number, needed: number): number {
-  if (y + needed > PAGE_H - 20) return newPage(doc);
+function needSpace(doc: jsPDF, y: number, need: number): number {
+  if (y + need > PH - BOT) return newPage(doc);
   return y;
 }
 
-/** Draw the green header band (used on every page). */
-function drawPageHeader(doc: jsPDF, pageNum: number, totalPages: number) {
-  // Top green bar
-  doc.setFillColor(...C.primary);
-  doc.rect(0, 0, PAGE_W, 18, 'F');
-
-  // Logo / brand name
-  doc.setFontSize(11);
-  doc.setTextColor(...C.headerText);
-  doc.setFont('helvetica', 'bold');
-  doc.text('PharmaVia', MARGIN, 12);
-
-  // Document title (right-aligned)
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'normal');
-  doc.text('DIARIO CLINICO — Terapia e Parametri Vitali', PAGE_W - MARGIN, 8, { align: 'right' });
-  doc.text(`Pagina ${pageNum} di ${totalPages}`, PAGE_W - MARGIN, 14, { align: 'right' });
-
-  // Bottom thin accent line
-  doc.setFillColor(...C.sectionBg);
-  doc.rect(0, 18, PAGE_W, 2, 'F');
+function rgb(doc: jsPDF, method: 'fill' | 'draw' | 'text', c: RGB) {
+  if (method === 'fill') doc.setFillColor(c[0], c[1], c[2]);
+  else if (method === 'draw') doc.setDrawColor(c[0], c[1], c[2]);
+  else doc.setTextColor(c[0], c[1], c[2]);
 }
 
-/** Draw footer on every page. */
-function drawPageFooter(doc: jsPDF) {
-  const y = PAGE_H - 10;
-  doc.setDrawColor(...C.border);
-  doc.setLineWidth(0.3);
-  doc.line(MARGIN, y - 3, PAGE_W - MARGIN, y - 3);
-  doc.setFontSize(6.5);
-  doc.setTextColor(...C.mutedText);
+// ─────────────────────────────────────────────────────────────────────────────
+// Per-page chrome
+// ─────────────────────────────────────────────────────────────────────────────
+
+function drawHeader(doc: jsPDF, page: number, total: number) {
+  // Green bar
+  rgb(doc, 'fill', EMERALD);
+  doc.rect(0, 0, PW, 16, 'F');
+
+  // Brand
+  doc.setFontSize(11);
+  rgb(doc, 'text', WHITE);
+  doc.setFont('helvetica', 'bold');
+  doc.text('PharmaVia', ML, 11);
+
+  // Right: title + page
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'normal');
+  doc.text('DIARIO CLINICO – Terapia e Parametri Vitali', PW - ML, 7.5, { align: 'right' });
+  doc.text('Pagina ' + page + ' di ' + total, PW - ML, 13.5, { align: 'right' });
+
+  // Thin grey rule
+  rgb(doc, 'fill', LITE);
+  doc.rect(0, 16, PW, 2, 'F');
+}
+
+function drawFooter(doc: jsPDF) {
+  const y = PH - 8;
+  rgb(doc, 'draw', BORDER);
+  doc.setLineWidth(0.25);
+  doc.line(ML, y - 2, PW - ML, y - 2);
+  doc.setFontSize(6);
+  rgb(doc, 'text', MUTED);
   doc.setFont('helvetica', 'normal');
   doc.text(
-    'Documento generato da PharmaVia · Enisa Abazaj · P.IVA IT02695860391 · supporto@pharmavia.it  —  ' +
-    'NON SOSTITUISCE LA DIAGNOSI O PRESCRIZIONE MEDICA.',
-    PAGE_W / 2, y, { align: 'center' }
+    'PharmaVia · Enisa Abazaj · P.IVA IT02695860391 · supporto@pharmavia.it' +
+    '  —  NON SOSTITUISCE DIAGNOSI O PRESCRIZIONE MEDICA.',
+    PW / 2, y, { align: 'center' }
   );
 }
 
-/** Coloured section heading band. */
-function sectionHeading(doc: jsPDF, y: number, title: string, color = C.primary): number {
-  y = ensureSpace(doc, y, 12);
-  doc.setFillColor(...color);
-  doc.rect(MARGIN, y, CONTENT_W, 7, 'F');
-  doc.setFontSize(8.5);
+// ─────────────────────────────────────────────────────────────────────────────
+// Section heading band
+// ─────────────────────────────────────────────────────────────────────────────
+
+function section(doc: jsPDF, y: number, title: string, color: RGB = EMERALD): number {
+  y = needSpace(doc, y, 12);
+  rgb(doc, 'fill', color);
+  doc.rect(ML, y, CW, 7, 'F');
+  doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.headerText);
-  doc.text(title.toUpperCase(), MARGIN + 3, y + 5);
-  doc.setTextColor(...C.bodyText);
+  rgb(doc, 'text', WHITE);
+  doc.text(title.toUpperCase(), ML + 3, y + 5);
+  rgb(doc, 'text', SLATE);
   return y + 9;
 }
 
-/** Draw the patient identification block. */
-function drawPatientBlock(doc: jsPDF, patient: UserProfile, reportDate: Date, period: string): number {
-  const startY = 24;
+// ─────────────────────────────────────────────────────────────────────────────
+// Patient identification block
+// ─────────────────────────────────────────────────────────────────────────────
 
-  // Outer box
-  doc.setDrawColor(...C.border);
-  doc.setLineWidth(0.4);
-  doc.rect(MARGIN, startY, CONTENT_W, 38, 'S');
+function drawPatient(
+  doc: jsPDF,
+  patient: UserProfile,
+  now: Date,
+  period: string,
+  periodDays: number
+): number {
+  const sy = 22;
+
+  // Outer border
+  rgb(doc, 'draw', BORDER);
+  doc.setLineWidth(0.35);
+  doc.rect(ML, sy, CW, 36, 'S');
 
   // Left accent bar
-  doc.setFillColor(...C.primary);
-  doc.rect(MARGIN, startY, 3, 38, 'F');
+  rgb(doc, 'fill', EMERALD);
+  doc.rect(ML, sy, 3, 36, 'F');
 
-  // Box title
-  doc.setFontSize(7);
+  // Title
+  doc.setFontSize(6.5);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.primary);
-  doc.text('IDENTIFICAZIONE PAZIENTE', MARGIN + 6, startY + 5);
+  rgb(doc, 'text', EMERALD);
+  doc.text('IDENTIFICAZIONE PAZIENTE', ML + 5, sy + 5);
 
-  // Fields
-  const col1 = MARGIN + 6;
-  const col2 = MARGIN + 65;
-  const col3 = MARGIN + 122;
+  const c1 = ML + 5;
+  const c2 = ML + 68;
+  const c3 = ML + 128;
+
+  // Row 1 labels
+  doc.setFontSize(6.5);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...C.mutedText);
-  doc.setFontSize(7);
+  rgb(doc, 'text', MUTED);
+  doc.text('Cognome e Nome', c1, sy + 12);
+  doc.text('Codice Fiscale', c2, sy + 12);
+  doc.text('Data di Nascita', c3, sy + 12);
 
-  // Row 1
-  doc.text('Cognome e Nome:', col1, startY + 12);
-  doc.text('Codice Fiscale:', col2, startY + 12);
-  doc.text('Data di nascita:', col3, startY + 12);
-
+  // Row 1 values
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.bodyText);
   doc.setFontSize(8);
-  doc.text(patient.name || '—', col1, startY + 18);
-
-  const cf = patient.taxCode?.toUpperCase() || '—';
-  doc.text(cf, col2, startY + 18);
+  rgb(doc, 'text', SLATE);
+  doc.text(patient.name || '—', c1, sy + 18);
+  doc.text((patient.taxCode || '—').toUpperCase(), c2, sy + 18);
 
   const dob = patient.taxCode ? extractBirthDateFromCF(patient.taxCode) : null;
   const dobStr = dob ? format(dob, 'dd/MM/yyyy') : '—';
-  const age = dob ? ` (${differenceInYears(reportDate, dob)} anni)` : '';
-  doc.text(dobStr + age, col3, startY + 18);
+  const ageStr = dob ? ' (' + differenceInYears(now, dob) + ' anni)' : '';
+  doc.text(dobStr + ageStr, c3, sy + 18);
 
-  // Row 2
+  // Row 2 labels
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...C.mutedText);
-  doc.setFontSize(7);
-  doc.text('Telefono:', col1, startY + 25);
-  doc.text('Email:', col2, startY + 25);
-  doc.text('Periodo di riferimento:', col3, startY + 25);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.bodyText);
-  doc.setFontSize(8);
-  doc.text(patient.phone || '—', col1, startY + 31);
-  doc.text(patient.email || '—', col2, startY + 31);
-  doc.text(period, col3, startY + 31);
-
-  // Row 3 — Medico curante (empty, for patient to fill)
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...C.mutedText);
-  doc.setFontSize(7);
-  doc.text('Medico di riferimento:', col1, startY + 36);
-  doc.setDrawColor(...C.border);
-  doc.setLineWidth(0.3);
-  doc.line(col1 + 32, startY + 37, col2 + 55, startY + 37);
-
-  // Top-right: generated date
-  doc.setFont('helvetica', 'italic');
-  doc.setTextColor(...C.mutedText);
   doc.setFontSize(6.5);
-  doc.text(`Generato: ${format(reportDate, 'dd MMMM yyyy, HH:mm', { locale: it })}`, PAGE_W - MARGIN, startY + 5, { align: 'right' });
+  rgb(doc, 'text', MUTED);
+  doc.text('Telefono', c1, sy + 24);
+  doc.text('Email', c2, sy + 24);
+  doc.text('Periodo di riferimento', c3, sy + 24);
 
-  return startY + 42;
+  // Row 2 values
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  rgb(doc, 'text', SLATE);
+  doc.text(patient.phone || '—', c1, sy + 30);
+  doc.text(patient.email || '—', c2, sy + 30);
+  doc.text(period, c3, sy + 30);
+
+  // Row 3 – medico curante
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  rgb(doc, 'text', MUTED);
+  doc.text('Medico curante (da compilare):', c1, sy + 35);
+  rgb(doc, 'draw', BORDER);
+  doc.setLineWidth(0.25);
+  doc.line(c1 + 42, sy + 36, c2 + 55, sy + 36);
+
+  // Generated timestamp (top right)
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(6);
+  rgb(doc, 'text', MUTED);
+  doc.text('Generato: ' + format(now, 'dd MMMM yyyy HH:mm', { locale: it }), PW - ML, sy + 4, { align: 'right' });
+
+  return sy + 40;   // next Y
 }
 
-// ── Vital reference ranges ──────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// Vital classification helpers
+// ─────────────────────────────────────────────────────────────────────────────
 
-function parsePressure(v: VitalRecord): { sys: number; dia: number } | null {
-  const dia = parseFloat(v.unit?.split('/')[1] ?? '0');
-  return isNaN(dia) ? null : { sys: v.value, dia };
+function parseBP(v: VitalRecord): { sys: number; dia: number } | null {
+  const dia = parseFloat((v.unit || '').split('/')[1] ?? '');
+  if (isNaN(dia)) return null;
+  return { sys: v.value, dia };
 }
 
-function pressureStatus(sys: number, dia: number): string {
-  if (sys < 120 && dia < 80) return 'Ottimale';
-  if (sys < 130 && dia < 80) return 'Normale';
-  if (sys < 140 || dia < 90) return 'Alto-normale';
-  if (sys < 160 || dia < 100) return 'Ipertensione I';
-  return 'Ipertensione II+';
+function bpLabel(sys: number, dia: number): string {
+  if (sys < 120 && dia < 80)  return 'Ottimale';
+  if (sys < 130 && dia < 80)  return 'Normale';
+  if (sys < 140 || dia < 90)  return 'Alto-normale';
+  if (sys < 160 || dia < 100) return 'Ipertensione grado 1';
+  return 'Ipertensione grado 2+';
 }
-function pressureColor(sys: number, dia: number): [number, number, number] {
-  if (sys < 130 && dia < 80) return C.green;
-  if (sys < 140 || dia < 90) return C.amber;
-  return C.red;
+function bpColor(sys: number, dia: number): RGB {
+  if (sys < 130 && dia < 80)  return GREEN;
+  if (sys < 140 || dia < 90)  return AMBER;
+  return RED;
 }
 
-function glucoseStatus(v: number): string {
-  if (v < 70) return 'Ipoglicemia';
+function glucoseLabel(v: number): string {
+  if (v < 70)   return 'Ipoglicemia';
   if (v <= 100) return 'Normale (digiuno)';
   if (v <= 125) return 'Pre-diabete';
   return 'Iperglicemia';
 }
-function glucoseColor(v: number): [number, number, number] {
-  if (v < 70 || v > 125) return C.red;
-  if (v > 100) return C.amber;
-  return C.green;
+function glucoseColor(v: number): RGB {
+  if (v < 70 || v > 125) return RED;
+  if (v > 100)           return AMBER;
+  return GREEN;
 }
 
-function tempStatus(v: number): string {
-  if (v < 36.1) return 'Ipotermia';
+function tempLabel(v: number): string {
+  if (v < 36.1)  return 'Ipotermia';
   if (v <= 37.2) return 'Normale';
   if (v <= 37.5) return 'Subfebbre';
   return 'Febbre';
 }
-function tempColor(v: number): [number, number, number] {
-  if (v < 36.1 || v > 37.5) return C.red;
-  if (v > 37.2) return C.amber;
-  return C.green;
+function tempColor(v: number): RGB {
+  if (v < 36.1 || v > 37.5) return RED;
+  if (v > 37.2)              return AMBER;
+  return GREEN;
 }
 
-// ── Main export ────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// Main export
+// ─────────────────────────────────────────────────────────────────────────────
 
-export const generateHealthReport = async (data: ReportData) => {
+export const generateHealthReport = async (
+  data: ReportData,
+  periodDays = 30
+) => {
   const { patient, vitals, medications, doses } = data;
+  const now      = new Date();
+  const start    = subDays(now, periodDays);
+  const startStr = format(start, 'yyyy-MM-dd');
+  const period   = format(start, 'dd/MM/yyyy') + ' — ' + format(now, 'dd/MM/yyyy') + ' (' + periodDays + ' giorni)';
 
-  const now = new Date();
-  const periodDays = 30;
-  const periodStart = subDays(now, periodDays);
-  const periodStr =
-    `${format(periodStart, 'dd/MM/yyyy')} — ${format(now, 'dd/MM/yyyy')} (${periodDays} giorni)`;
+  const pVitals = vitals.filter(v => v.patientId === patient.id);
+  const pMeds   = medications.filter(m => m.patientId === patient.id && !m.isArchived);
+  const pArch   = medications.filter(m => m.patientId === patient.id && m.isArchived);
+  const pDoses  = doses.filter(d => d.patientId === patient.id && d.date >= startStr);
 
-  const patientVitals = vitals.filter(v => v.patientId === patient.id);
-  const patientMeds = medications.filter(m => m.patientId === patient.id && !m.isArchived);
-  const archivedMeds = medications.filter(m => m.patientId === patient.id && m.isArchived);
-  const patientDoses = doses.filter(
-    d => d.patientId === patient.id && d.date >= format(periodStart, 'yyyy-MM-dd')
-  );
-
-  // ── Build document ─────────────────────────────────────────────────────────
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
 
-  // We'll draw headers/footers after we know the page count, so collect page-drawing calls.
-  // jsPDF doesn't support post-render page decoration easily, so we'll use a two-pass approach
-  // by drawing headers now (they don't depend on total count) and filling in totals at the end.
+  // Page 1 header + patient block
+  drawHeader(doc, 1, 1);   // placeholder – re-drawn at end with correct total
+  let y = drawPatient(doc, patient, now, period, periodDays);
 
-  let totalEstimatedPages = 1;
-  // -- Page 1 -----------------------------------------------------------------
-  drawPageHeader(doc, 1, totalEstimatedPages);
-  let y = drawPatientBlock(doc, patient, now, periodStr);
+  // ── SEZIONE 1: TERAPIA ─────────────────────────────────────────────────────
+  y = section(doc, y, 'Sezione 1 — Terapia Farmacologica in Corso');
 
-  // ── SEZIONE 1: TERAPIA FARMACOLOGICA ──────────────────────────────────────
-  y = sectionHeading(doc, y, 'Sezione 1 — Terapia Farmacologica in Corso');
-
-  if (patientMeds.length > 0) {
-    const therapyRows = patientMeds.map(m => {
-      const freq = m.frequency === 'daily' ? 'Giornaliera'
+  if (pMeds.length > 0) {
+    const rows: string[][] = pMeds.map(m => [
+      m.name,
+      m.dosage,
+      m.frequency === 'daily' ? 'Giornaliera'
         : m.frequency === 'weekly' ? 'Settimanale'
-        : 'Personalizzata';
-      const days = m.days?.length ? m.days.join(', ') : 'Ogni giorno';
-      const stock = m.totalDoses > 0
-        ? `${m.remainingDoses}/${m.totalDoses} dosi`
-        : '—';
-      return [
-        m.name,
-        m.dosage,
-        freq + (m.days?.length ? `\n(${days})` : ''),
-        m.times.join('\n'),
-        m.instructions || '—',
-        stock,
-      ];
-    });
-
-    autoTable(doc, {
-      startY: y,
-      head: [['Farmaco', 'Dosaggio', 'Frequenza', 'Orari', 'Note / Istruzioni', 'Scorte']],
-      body: therapyRows,
-      theme: 'grid',
-      margin: { left: MARGIN, right: MARGIN },
-      headStyles: {
-        fillColor: C.primary,
-        textColor: C.white,
-        fontSize: 7.5,
-        fontStyle: 'bold',
-        cellPadding: 2.5,
-      },
-      bodyStyles: { fontSize: 7, cellPadding: 2, textColor: C.bodyText as any },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: {
-        0: { cellWidth: 38, fontStyle: 'bold' },
-        1: { cellWidth: 22 },
-        2: { cellWidth: 28 },
-        3: { cellWidth: 20 },
-        4: { cellWidth: 50 },
-        5: { cellWidth: 24 },
-      },
-    });
-    y = getY(doc) + 6;
-  } else {
-    doc.setFontSize(8);
-    doc.setTextColor(...C.mutedText);
-    doc.text('Nessuna terapia attiva registrata.', MARGIN, y + 4);
-    y += 10;
-  }
-
-  // Archived medications (small note)
-  if (archivedMeds.length > 0) {
-    y = ensureSpace(doc, y, 10);
-    doc.setFontSize(7);
-    doc.setFont('helvetica', 'italic');
-    doc.setTextColor(...C.mutedText);
-    doc.text(
-      `Farmaci archiviati (storici): ${archivedMeds.map(m => m.name).join(', ')}`,
-      MARGIN, y
-    );
-    doc.setFont('helvetica', 'normal');
-    y += 6;
-  }
-
-  // ── SEZIONE 2: ADERENZA TERAPEUTICA ───────────────────────────────────────
-  y = ensureSpace(doc, y, 20);
-  y = sectionHeading(doc, y, 'Sezione 2 — Aderenza Terapeutica (ultimi 30 giorni)', C.blue);
-
-  if (patientDoses.length > 0) {
-    // Per-medication adherence summary
-    const adherenceByMed = patientMeds.map(med => {
-      const medDoses = patientDoses.filter(d => d.medicationId === med.id);
-      const taken = medDoses.filter(d => d.status === DoseStatus.TAKEN).length;
-      const missed = medDoses.filter(d => d.status === DoseStatus.MISSED).length;
-      const total = medDoses.length;
-      const pct = total > 0 ? Math.round((taken / total) * 100) : 100;
-      return {
-        name: med.name,
-        taken, missed,
-        scheduled: medDoses.filter(d => d.status === DoseStatus.SCHEDULED).length,
-        total, pct,
-      };
-    });
-
-    const adhRows = adherenceByMed.map(r => [
-      r.name,
-      r.total.toString(),
-      r.taken.toString(),
-      r.missed.toString(),
-      r.scheduled.toString(),
-      `${r.pct}%`,
+        : 'Personalizzata',
+      m.times.join(', '),
+      m.days?.length ? m.days.join(', ') : 'Ogni giorno',
+      m.instructions || '—',
+      m.totalDoses > 0 ? m.remainingDoses + '/' + m.totalDoses : '—',
     ]);
 
     autoTable(doc, {
       startY: y,
-      head: [['Farmaco', 'Totale Dosi', 'Assunte ✓', 'Saltate ✗', 'Pianificate', 'Aderenza %']],
-      body: adhRows,
+      head: [['Farmaco', 'Dosaggio', 'Frequenza', 'Orari', 'Giorni', 'Istruzioni', 'Scorte']],
+      body: rows,
       theme: 'grid',
-      margin: { left: MARGIN, right: MARGIN },
-      headStyles: { fillColor: C.blue, textColor: C.white, fontSize: 7.5, fontStyle: 'bold', cellPadding: 2.5 },
-      bodyStyles: { fontSize: 7.5, cellPadding: 2, textColor: C.bodyText as any },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: {
-        0: { cellWidth: 55 },
-        1: { cellWidth: 25, halign: 'center' },
-        2: { cellWidth: 25, halign: 'center' },
-        3: { cellWidth: 25, halign: 'center' },
-        4: { cellWidth: 25, halign: 'center' },
-        5: { cellWidth: 27, halign: 'center', fontStyle: 'bold' },
+      margin: { left: ML, right: ML },
+      headStyles: {
+        fillColor: EMERALD, textColor: WHITE,
+        fontSize: 7, fontStyle: 'bold', cellPadding: 2,
       },
-      didParseCell: (hookData: any) => {
-        if (hookData.column.index === 5 && hookData.section === 'body') {
-          const pct = parseInt(hookData.cell.text[0]);
-          if (pct >= 80) hookData.cell.styles.textColor = C.green;
-          else if (pct >= 60) hookData.cell.styles.textColor = C.amber;
-          else hookData.cell.styles.textColor = C.red;
+      bodyStyles: { fontSize: 7, cellPadding: 2, textColor: SLATE },
+      alternateRowStyles: { fillColor: [248, 250, 252] as RGB },
+      columnStyles: {
+        0: { cellWidth: 36, fontStyle: 'bold' },
+        1: { cellWidth: 22 },
+        2: { cellWidth: 24 },
+        3: { cellWidth: 20 },
+        4: { cellWidth: 24 },
+        5: { cellWidth: 42 },
+        6: { cellWidth: 14, halign: 'center' },
+      },
+    });
+    y = cy(doc) + 5;
+  } else {
+    doc.setFontSize(8); rgb(doc, 'text', MUTED);
+    doc.text('Nessuna terapia attiva registrata.', ML, y + 5);
+    y += 10;
+  }
+
+  if (pArch.length > 0) {
+    y = needSpace(doc, y, 8);
+    doc.setFontSize(6.5); doc.setFont('helvetica', 'italic'); rgb(doc, 'text', MUTED);
+    doc.text('Farmaci archiviati: ' + pArch.map(m => m.name).join(', '), ML, y);
+    doc.setFont('helvetica', 'normal');
+    y += 6;
+  }
+
+  // ── SEZIONE 2: ADERENZA ────────────────────────────────────────────────────
+  y = needSpace(doc, y, 20);
+  y = section(doc, y, 'Sezione 2 — Aderenza Terapeutica (' + periodDays + ' giorni)', BLUE);
+
+  if (pDoses.length > 0 && pMeds.length > 0) {
+
+    // Summary table: one row per medicine
+    const sumRows: (string | number)[][] = pMeds.map(med => {
+      const md = pDoses.filter(d => d.medicationId === med.id);
+      const taken   = md.filter(d => d.status === DoseStatus.TAKEN).length;
+      const missed  = md.filter(d => d.status === DoseStatus.MISSED).length;
+      const sched   = md.filter(d => d.status === DoseStatus.SCHEDULED).length;
+      const total   = md.length;
+      const pct     = total > 0 ? Math.round((taken / total) * 100) : 100;
+      return [med.name, med.dosage, total, taken, missed, sched, pct + '%'];
+    });
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Farmaco', 'Dosaggio', 'Dosi totali', 'Assunte ✓', 'Saltate ✗', 'Pianificate', 'Aderenza']],
+      body: sumRows,
+      theme: 'grid',
+      margin: { left: ML, right: ML },
+      headStyles: {
+        fillColor: BLUE, textColor: WHITE,
+        fontSize: 7, fontStyle: 'bold', cellPadding: 2,
+      },
+      bodyStyles: { fontSize: 7.5, cellPadding: 2.5, textColor: SLATE },
+      alternateRowStyles: { fillColor: [248, 250, 252] as RGB },
+      columnStyles: {
+        0: { cellWidth: 45, fontStyle: 'bold' },
+        1: { cellWidth: 25 },
+        2: { cellWidth: 20, halign: 'center' },
+        3: { cellWidth: 20, halign: 'center' },
+        4: { cellWidth: 20, halign: 'center' },
+        5: { cellWidth: 22, halign: 'center' },
+        6: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
+      },
+      didParseCell: (d: any) => {
+        if (d.section === 'body' && d.column.index === 6) {
+          const pct = parseInt(d.cell.raw as string);
+          if      (pct >= 80) d.cell.styles.textColor = GREEN;
+          else if (pct >= 60) d.cell.styles.textColor = AMBER;
+          else                d.cell.styles.textColor = RED;
         }
       },
     });
-    y = getY(doc) + 4;
+    y = cy(doc) + 6;
 
-    // Daily adherence calendar (last 14 days compactly)
-    y = ensureSpace(doc, y, 30);
-    doc.setFontSize(7.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...C.bodyText);
-    doc.text('Dettaglio giornaliero — Ultimi 14 giorni', MARGIN, y);
+    // Daily detail – rows = one per medicine, cols = dates in period
+    // Cap to last 14 days for readability
+    const calDays = Math.min(periodDays, 14);
+    const dateList: string[] = [];
+    for (let i = calDays - 1; i >= 0; i--) {
+      dateList.push(format(subDays(now, i), 'yyyy-MM-dd'));
+    }
+    const dateLabels = dateList.map(d => format(new Date(d), 'dd/MM'));
+
+    y = needSpace(doc, y, 18);
+    doc.setFontSize(7.5); doc.setFont('helvetica', 'bold'); rgb(doc, 'text', SLATE);
+    doc.text(
+      'Dettaglio giornaliero — Ultimi ' + calDays + ' giorni  (✓ = tutte assunte  ○ = parziale  ✗ = nessuna  — = non prevista)',
+      ML, y
+    );
+    doc.setFont('helvetica', 'normal');
     y += 5;
 
-    const last14 = eachDayOfInterval({ start: subDays(now, 13), end: now });
-    const calCols = last14.map(d => format(d, 'dd/MM'));
-    const calBody = patientMeds.map(med => {
-      const row: string[] = [med.name];
-      for (const day of last14) {
-        const ds = format(day, 'yyyy-MM-dd');
-        const dayDoses = patientDoses.filter(d => d.medicationId === med.id && d.date === ds);
-        if (dayDoses.length === 0) { row.push('—'); continue; }
+    const calColW = (CW - 50) / calDays;    // 50mm for the medicine name column
+    const calRows: string[][] = pMeds.map(med => {
+      const row = [med.name + '\n' + med.dosage];
+      for (const day of dateList) {
+        const dayDoses = pDoses.filter(d => d.medicationId === med.id && d.date === day);
+        if (dayDoses.length === 0)   { row.push('—'); continue; }
         const taken = dayDoses.filter(d => d.status === DoseStatus.TAKEN).length;
         const total = dayDoses.length;
-        row.push(`${taken}/${total}`);
+        if (taken === total)    row.push('✓');
+        else if (taken === 0)   row.push('✗');
+        else                    row.push(taken + '/' + total);
       }
       return row;
     });
 
-    if (calBody.length > 0) {
-      autoTable(doc, {
-        startY: y,
-        head: [['Farmaco', ...calCols]],
-        body: calBody,
-        theme: 'plain',
-        margin: { left: MARGIN, right: MARGIN },
-        headStyles: {
-          fillColor: [241, 245, 249],
-          textColor: C.mutedText as any,
-          fontSize: 6,
-          fontStyle: 'bold',
-          cellPadding: 1.5,
-          halign: 'center',
-        },
-        bodyStyles: { fontSize: 6.5, cellPadding: 1.5, textColor: C.bodyText as any },
-        columnStyles: {
-          0: { cellWidth: 38, fontStyle: 'bold' },
-          ...Object.fromEntries(
-            Array.from({ length: 14 }, (_, i) => [i + 1, { cellWidth: (CONTENT_W - 38) / 14, halign: 'center' as const }])
-          ),
-        },
-        didParseCell: (hookData: any) => {
-          if (hookData.section === 'body' && hookData.column.index > 0) {
-            const txt = hookData.cell.text[0];
-            if (txt === '—') hookData.cell.styles.textColor = C.mutedText;
-            else if (txt.startsWith('0/')) hookData.cell.styles.textColor = C.red;
-            else {
-              const [t, total] = txt.split('/').map(Number);
-              if (t === total) hookData.cell.styles.textColor = C.green;
-              else hookData.cell.styles.textColor = C.amber;
-            }
-          }
-        },
-      });
-      y = getY(doc) + 6;
+    const calColStyles: Record<number, object> = { 0: { cellWidth: 50, fontStyle: 'bold', fontSize: 6.5 } };
+    for (let i = 0; i < calDays; i++) {
+      calColStyles[i + 1] = { cellWidth: calColW, halign: 'center', fontSize: 7 };
     }
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Farmaco / Dosaggio', ...dateLabels]],
+      body: calRows,
+      theme: 'plain',
+      margin: { left: ML, right: ML },
+      headStyles: {
+        fillColor: LITE, textColor: MUTED,
+        fontSize: 6.5, fontStyle: 'bold', cellPadding: 1.5, halign: 'center',
+      },
+      bodyStyles: { cellPadding: 1.5, textColor: SLATE },
+      columnStyles: calColStyles,
+      didParseCell: (d: any) => {
+        if (d.section === 'body' && d.column.index > 0) {
+          const v = d.cell.raw as string;
+          if      (v === '✓') { d.cell.styles.textColor = GREEN; d.cell.styles.fontStyle = 'bold'; }
+          else if (v === '✗') { d.cell.styles.textColor = RED;   d.cell.styles.fontStyle = 'bold'; }
+          else if (v === '—') { d.cell.styles.textColor = MUTED; }
+          else                { d.cell.styles.textColor = AMBER; d.cell.styles.fontStyle = 'bold'; }
+        }
+      },
+    });
+    y = cy(doc) + 6;
   } else {
-    doc.setFontSize(8);
-    doc.setTextColor(...C.mutedText);
-    doc.text('Nessuna dose registrata nel periodo selezionato.', MARGIN, y + 4);
+    doc.setFontSize(8); rgb(doc, 'text', MUTED);
+    doc.text('Nessun dato di aderenza nel periodo selezionato.', ML, y + 5);
     y += 10;
   }
 
-  // ── SEZIONE 3: PARAMETRI VITALI ───────────────────────────────────────────
-  y = ensureSpace(doc, y, 20);
-  y = sectionHeading(doc, y, 'Sezione 3 — Parametri Vitali', [99, 102, 241]);
+  // ── SEZIONE 3: PARAMETRI VITALI ────────────────────────────────────────────
+  y = needSpace(doc, y, 20);
+  y = section(doc, y, 'Sezione 3 — Parametri Vitali (ultimi ' + periodDays + ' giorni)', INDIGO);
 
-  const vitalConfig = [
+  const vitalDefs = [
     {
       type: VitalType.PRESSURE,
       label: 'Pressione Arteriosa',
-      unit: 'mmHg (SIS/DIA)',
-      ref: 'Ottimale: <120/<80  |  Normale: <130/<80  |  Alto-normale: 130-139/85-89',
+      unit: 'mmHg',
+      ref: 'Riferimento: Ottimale <120/<80 · Normale <130/<80 · Alto-normale 130-139/85-89 · ≥140/90 = Ipertensione',
     },
     {
       type: VitalType.GLUCOSE,
       label: 'Glicemia',
       unit: 'mg/dL',
-      ref: 'Normale (digiuno): 70–100  |  Pre-diabete: 101–125  |  Iperglicemia: ≥126',
+      ref: 'Riferimento: Normale 70–100 mg/dL (digiuno) · Pre-diabete 101–125 · Iperglicemia ≥126 · Ipoglicemia <70',
     },
     {
       type: VitalType.WEIGHT,
       label: 'Peso Corporeo',
       unit: 'kg',
-      ref: 'Registrare insieme alla statura per il calcolo dell\'IMC.',
+      ref: 'Annotare la statura per il calcolo dell\'IMC.',
     },
     {
       type: VitalType.TEMP,
       label: 'Temperatura Corporea',
       unit: '°C',
-      ref: 'Normale: 36.1–37.2°C  |  Subfebbre: 37.3–37.5°C  |  Febbre: >37.5°C',
+      ref: 'Riferimento: Normale 36.1–37.2°C · Subfebbre 37.3–37.5°C · Febbre >37.5°C · Ipotermia <36.1°C',
     },
   ];
 
-  for (const vc of vitalConfig) {
-    const typeRecords = patientVitals
-      .filter(v => v.type === vc.type)
-      .sort((a, b) => b.timestamp - a.timestamp)
-      .slice(0, 30); // last 30 readings
+  for (const vd of vitalDefs) {
+    // All readings within period, most recent first
+    const recs = pVitals
+      .filter(v => v.type === vd.type && v.timestamp >= start.getTime())
+      .sort((a, b) => b.timestamp - a.timestamp);
 
-    y = ensureSpace(doc, y, 20);
+    y = needSpace(doc, y, 22);
 
-    // Sub-heading
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor([99, 102, 241] as any);
-    doc.text(`▸ ${vc.label} (${vc.unit})`, MARGIN, y);
+    // Sub-section heading
+    doc.setFontSize(8.5); doc.setFont('helvetica', 'bold');
+    rgb(doc, 'text', INDIGO);
+    doc.text('▸ ' + vd.label + '  (' + vd.unit + ')', ML, y);
+
+    doc.setFontSize(6.5); doc.setFont('helvetica', 'italic');
+    rgb(doc, 'text', MUTED);
+    doc.text(vd.ref, ML, y + 5);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.5);
-    doc.setTextColor(...C.mutedText);
-    doc.text(`Valori di riferimento: ${vc.ref}`, MARGIN, y + 4.5);
-    y += 7;
+    y += 8;
 
-    if (typeRecords.length === 0) {
-      doc.setFontSize(7);
-      doc.setTextColor(...C.mutedText);
-      doc.text('Nessuna rilevazione disponibile.', MARGIN, y + 3);
-      y += 8;
+    if (recs.length === 0) {
+      doc.setFontSize(7.5); rgb(doc, 'text', MUTED);
+      doc.text('Nessuna rilevazione nel periodo selezionato.', ML, y + 3);
+      y += 10;
       continue;
     }
 
-    const rows = typeRecords.map(v => {
-      const dateStr2 = format(new Date(v.timestamp), 'dd/MM/yyyy');
-      const timeStr = format(new Date(v.timestamp), 'HH:mm');
+    // Latest value badge
+    const latest = recs[0];
+    let badgeText = '';
+    let badgeLabel = '';
+    let badgeColor: RGB = EMERALD;
 
-      if (vc.type === VitalType.PRESSURE) {
-        const p = parsePressure(v);
-        if (!p) return [dateStr2, timeStr, `${v.value}`, '—', '—'];
-        const status = pressureStatus(p.sys, p.dia);
-        const col = pressureColor(p.sys, p.dia);
-        return [dateStr2, timeStr, `${p.sys} / ${p.dia}`, '120 / 80', status, col.join(',')];
+    if (vd.type === VitalType.PRESSURE) {
+      const bp = parseBP(latest);
+      if (bp) {
+        badgeText  = bp.sys + ' / ' + bp.dia + ' mmHg';
+        badgeLabel = bpLabel(bp.sys, bp.dia);
+        badgeColor = bpColor(bp.sys, bp.dia);
       }
-      if (vc.type === VitalType.GLUCOSE) {
-        const status = glucoseStatus(v.value);
-        const col = glucoseColor(v.value);
-        return [dateStr2, timeStr, `${v.value} mg/dL`, '70–100', status, col.join(',')];
-      }
-      if (vc.type === VitalType.WEIGHT) {
-        return [dateStr2, timeStr, `${v.value} kg`, '—', '—', C.bodyText.join(',')];
-      }
-      if (vc.type === VitalType.TEMP) {
-        const status = tempStatus(v.value);
-        const col = tempColor(v.value);
-        return [dateStr2, timeStr, `${v.value} °C`, '36.1–37.2', status, col.join(',')];
-      }
-      return [dateStr2, timeStr, `${v.value} ${v.unit}`, '—', '—', C.bodyText.join(',')];
-    });
-
-    // Latest value summary box
-    const latest = typeRecords[0];
-    let latestDisplay = '';
-    let latestStatus = '';
-    let latestColor: [number, number, number] = C.bodyText;
-
-    if (vc.type === VitalType.PRESSURE) {
-      const p = parsePressure(latest);
-      if (p) {
-        latestDisplay = `${p.sys} / ${p.dia} mmHg`;
-        latestStatus = pressureStatus(p.sys, p.dia);
-        latestColor = pressureColor(p.sys, p.dia);
-      }
-    } else if (vc.type === VitalType.GLUCOSE) {
-      latestDisplay = `${latest.value} mg/dL`;
-      latestStatus = glucoseStatus(latest.value);
-      latestColor = glucoseColor(latest.value);
-    } else if (vc.type === VitalType.WEIGHT) {
-      latestDisplay = `${latest.value} kg`;
-      latestStatus = '';
-      latestColor = C.primary;
+    } else if (vd.type === VitalType.GLUCOSE) {
+      badgeText  = latest.value + ' mg/dL';
+      badgeLabel = glucoseLabel(latest.value);
+      badgeColor = glucoseColor(latest.value);
+    } else if (vd.type === VitalType.WEIGHT) {
+      badgeText  = latest.value + ' kg';
+      badgeLabel = format(new Date(latest.timestamp), 'dd/MM/yyyy');
+      badgeColor = INDIGO;
     } else {
-      latestDisplay = `${latest.value} °C`;
-      latestStatus = tempStatus(latest.value);
-      latestColor = tempColor(latest.value);
+      badgeText  = latest.value + ' °C';
+      badgeLabel = tempLabel(latest.value);
+      badgeColor = tempColor(latest.value);
     }
 
-    // Draw summary pill
-    const pillX = PAGE_W - MARGIN - 45;
-    doc.setFillColor(...latestColor);
-    doc.roundedRect(pillX, y - 7, 45, 12, 2, 2, 'F');
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...C.white);
-    doc.text('Ultima: ' + latestDisplay, pillX + 2, y - 1.5);
-    doc.setFontSize(6.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(latestStatus || format(new Date(latest.timestamp), 'dd/MM/yyyy'), pillX + 2, y + 3.5);
-    doc.setTextColor(...C.bodyText);
+    // Draw badge (top-right of the section)
+    const bx = PW - ML - 44;
+    const by = y - 8;
+    rgb(doc, 'fill', badgeColor);
+    doc.roundedRect(bx, by, 44, 12, 2, 2, 'F');
+    doc.setFontSize(8.5); doc.setFont('helvetica', 'bold');
+    rgb(doc, 'text', WHITE);
+    doc.text(badgeText, bx + 2, by + 5.5);
+    doc.setFontSize(6); doc.setFont('helvetica', 'normal');
+    doc.text(badgeLabel, bx + 2, by + 10);
+    rgb(doc, 'text', SLATE);
 
-    // History table
+    // Build table rows
+    const tRows: string[][] = recs.map(v => {
+      const d  = format(new Date(v.timestamp), 'dd/MM/yyyy');
+      const t  = format(new Date(v.timestamp), 'HH:mm');
+      if (vd.type === VitalType.PRESSURE) {
+        const bp = parseBP(v);
+        if (!bp) return [d, t, v.value + ' mmHg', '120 / 80', '—'];
+        return [d, t, bp.sys + ' / ' + bp.dia, '120 / 80', bpLabel(bp.sys, bp.dia)];
+      }
+      if (vd.type === VitalType.GLUCOSE) return [d, t, v.value + ' mg/dL', '70–100', glucoseLabel(v.value)];
+      if (vd.type === VitalType.WEIGHT)  return [d, t, v.value + ' kg', '—', '—'];
+      return [d, t, v.value + ' °C', '36.1–37.2', tempLabel(v.value)];
+    });
+
+    // Color lookup for evaluation column (col 4)
+    const evalColors: RGB[] = recs.map(v => {
+      if (vd.type === VitalType.PRESSURE) {
+        const bp = parseBP(v);
+        return bp ? bpColor(bp.sys, bp.dia) : SLATE;
+      }
+      if (vd.type === VitalType.GLUCOSE) return glucoseColor(v.value);
+      if (vd.type === VitalType.TEMP)    return tempColor(v.value);
+      return INDIGO;
+    });
+
     autoTable(doc, {
       startY: y,
-      head: [['Data', 'Ora', 'Valore', 'Riferimento', 'Valutazione']],
-      body: rows.map(r => r.slice(0, 5)),
+      head: [['Data', 'Ora', 'Valore', 'Riferimento', 'Valutazione clinica']],
+      body: tRows,
       theme: 'grid',
-      margin: { left: MARGIN, right: MARGIN + 50 }, // leave room for pill
+      margin: { left: ML, right: ML + 48 },   // leave space for badge
       headStyles: {
-        fillColor: [241, 245, 249],
-        textColor: C.mutedText as any,
-        fontSize: 7,
-        fontStyle: 'bold',
-        cellPadding: 2,
+        fillColor: LITE, textColor: MUTED,
+        fontSize: 7, fontStyle: 'bold', cellPadding: 2,
       },
-      bodyStyles: { fontSize: 7, cellPadding: 2, textColor: C.bodyText as any },
-      alternateRowStyles: { fillColor: [249, 250, 251] },
+      bodyStyles: { fontSize: 7.5, cellPadding: 2, textColor: SLATE },
+      alternateRowStyles: { fillColor: [249, 250, 251] as RGB },
       columnStyles: {
-        0: { cellWidth: 22 },
+        0: { cellWidth: 21 },
         1: { cellWidth: 14 },
-        2: { cellWidth: 30, fontStyle: 'bold' },
-        3: { cellWidth: 25, textColor: C.mutedText as any },
-        4: { cellWidth: 40 },
+        2: { cellWidth: 28, fontStyle: 'bold' },
+        3: { cellWidth: 24, textColor: MUTED },
+        4: { cellWidth: 45 },
       },
-      didParseCell: (hookData: any) => {
-        if (hookData.section === 'body' && hookData.column.index === 4) {
-          const colorStr = rows[hookData.row.index]?.[5];
-          if (colorStr) {
-            const [r2, g2, b2] = colorStr.split(',').map(Number);
-            hookData.cell.styles.textColor = [r2, g2, b2];
-            hookData.cell.styles.fontStyle = 'bold';
+      didParseCell: (d: any) => {
+        if (d.section === 'body' && d.column.index === 4) {
+          const idx = d.row.index;
+          if (idx >= 0 && idx < evalColors.length) {
+            d.cell.styles.textColor = evalColors[idx];
+            d.cell.styles.fontStyle = 'bold';
           }
         }
       },
     });
-    y = getY(doc) + 5;
+    y = cy(doc) + 5;
+
+    // Statistics row
+    if (recs.length > 1) {
+      y = needSpace(doc, y, 8);
+      const vals = recs.map(v => v.value);
+      const mn  = Math.min(...vals).toFixed(1);
+      const mx  = Math.max(...vals).toFixed(1);
+      const avg = (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
+      doc.setFontSize(7); doc.setFont('helvetica', 'italic');
+      rgb(doc, 'text', MUTED);
+      doc.text(
+        'Rilevazioni nel periodo: ' + recs.length +
+        '  ·  Min: ' + mn + '  ·  Max: ' + mx + '  ·  Media: ' + avg + ' ' + vd.unit,
+        ML, y
+      );
+      doc.setFont('helvetica', 'normal');
+      y += 7;
+    }
   }
 
-  // ── SEZIONE 4: NOTE CLINICHE ──────────────────────────────────────────────
-  y = ensureSpace(doc, y, 35);
-  y = sectionHeading(doc, y, 'Sezione 4 — Note del Medico (da completare in visita)', C.mutedText);
+  // ── SEZIONE 4: NOTE ────────────────────────────────────────────────────────
+  y = needSpace(doc, y, 38);
+  y = section(doc, y, 'Sezione 4 — Note del Medico (da completare in visita)', MUTED);
 
-  doc.setDrawColor(...C.border);
-  doc.setLineWidth(0.3);
-  for (let i = 0; i < 5; i++) {
-    doc.line(MARGIN, y + i * 7 + 3, PAGE_W - MARGIN, y + i * 7 + 3);
+  rgb(doc, 'draw', BORDER);
+  doc.setLineWidth(0.25);
+  for (let i = 0; i < 6; i++) {
+    doc.line(ML, y + i * 7 + 4, PW - ML, y + i * 7 + 4);
   }
-  y += 40;
+  y += 48;
 
-  // Disclaimer box
-  y = ensureSpace(doc, y, 20);
-  doc.setFillColor(254, 252, 232); // amber-50
-  doc.setDrawColor(251, 191, 36);  // amber-400
-  doc.setLineWidth(0.4);
-  doc.rect(MARGIN, y, CONTENT_W, 15, 'FD');
-  doc.setFontSize(6.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(146, 64, 14); // amber-800
-  doc.text('⚠  AVVISO IMPORTANTE', MARGIN + 3, y + 5);
+  // Disclaimer
+  y = needSpace(doc, y, 20);
+  rgb(doc, 'fill', AMBER_BG);
+  rgb(doc, 'draw', AMBER_BD);
+  doc.setLineWidth(0.35);
+  doc.rect(ML, y, CW, 16, 'FD');
+  doc.setFontSize(6.5); doc.setFont('helvetica', 'bold');
+  doc.setTextColor(146, 64, 14);
+  doc.text('⚠  AVVISO IMPORTANTE', ML + 3, y + 5);
   doc.setFont('helvetica', 'normal');
-  const disclaimerText =
-    'Il presente documento è generato automaticamente da PharmaVia sulla base dei dati inseriti dall\'utente o dai ' +
-    'suoi caregiver. Non sostituisce in alcun modo la diagnosi, la prescrizione medica o il parere di un professionista sanitario. ' +
-    'PharmaVia è uno strumento di supporto all\'aderenza terapeutica, non un dispositivo medico (MDR 2017/745).';
-  const splitD = doc.splitTextToSize(disclaimerText, CONTENT_W - 6);
-  doc.text(splitD, MARGIN + 3, y + 9.5);
+  const disc =
+    'Il documento è generato automaticamente da PharmaVia sulla base dei dati inseriti dall\'utente o dai caregiver. ' +
+    'Non sostituisce la diagnosi, la prescrizione medica o il parere di un professionista sanitario. ' +
+    'PharmaVia è uno strumento di supporto all\'aderenza terapeutica, non un dispositivo medico (MDR 2017/745/UE).';
+  doc.text(doc.splitTextToSize(disc, CW - 6), ML + 3, y + 10);
 
-  // ── Re-draw headers/footers on all pages ───────────────────────────────────
-  const pageCount = doc.getNumberOfPages();
-  for (let p = 1; p <= pageCount; p++) {
+  // ── Re-draw chrome on every page ──────────────────────────────────────────
+  const np = doc.getNumberOfPages();
+  for (let p = 1; p <= np; p++) {
     doc.setPage(p);
-    drawPageHeader(doc, p, pageCount);
-    drawPageFooter(doc);
+    drawHeader(doc, p, np);
+    drawFooter(doc);
   }
 
   // Save
-  const safeName = (patient.name || 'paziente').replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
-  doc.save(`PharmaVia_Report_${safeName}_${format(now, 'yyyyMMdd')}.pdf`);
+  const name = (patient.name || 'paziente').replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
+  doc.save('PharmaVia_Report_' + name + '_' + format(now, 'yyyyMMdd') + '.pdf');
 };
