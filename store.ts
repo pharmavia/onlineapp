@@ -777,10 +777,9 @@ export const usePharmaviaStore = create<PharmaviaState>()(
             .in('id', missedDoseIds);
           // Best-effort: set reminder_sent=true so the cron won't double-notify.
           // Silently ignored if the column doesn't exist yet.
-          supabase.from('doses')
+          void supabase.from('doses')
             .update({ reminder_sent: true })
-            .in('id', missedDoseIds)
-            .then(() => {}).catch(() => {});
+            .in('id', missedDoseIds);
 
           // Send background push to caregivers for each patient that just had doses missed.
           // Only fires when the PATIENT's own device detects the transition
@@ -1788,7 +1787,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
            // Mark reminder_sent so the cron won't send a reminder for a dose
            // the user already confirmed (best-effort — silent if column missing).
            if (status === DoseStatus.TAKEN) {
-             supabase.from('doses').update({ reminder_sent: true }).eq('id', doseId).catch(() => {});
+             void supabase.from('doses').update({ reminder_sent: true }).eq('id', doseId);
            }
            // If a caregiver (not the patient) confirmed the dose, notify the patient
            if (status === DoseStatus.TAKEN && user?.id !== currentDose.patientId) {
@@ -1834,7 +1833,7 @@ export const usePharmaviaStore = create<PharmaviaState>()(
         // re-send missed-dose alerts after an undo.
         const doseDT = currentDose ? new Date(currentDose.date + 'T' + currentDose.time + ':00') : null;
         if (doseDT && doseDT > new Date()) {
-          supabase.from('doses').update({ reminder_sent: false, advance_reminder_sent: false, caregiver_notified: false }).eq('id', doseId).catch(() => {});
+          void supabase.from('doses').update({ reminder_sent: false, advance_reminder_sent: false, caregiver_notified: false }).eq('id', doseId);
         }
         if (!error) {
            // Restore units when a TAKEN dose is un-confirmed
