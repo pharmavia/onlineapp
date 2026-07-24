@@ -155,3 +155,32 @@ DROP POLICY IF EXISTS profiles_super_admin_delete ON public.profiles;
 CREATE POLICY profiles_super_admin_read   ON public.profiles FOR SELECT USING (public.is_super_admin());
 CREATE POLICY profiles_super_admin_update ON public.profiles FOR UPDATE USING (public.is_super_admin());
 CREATE POLICY profiles_super_admin_delete ON public.profiles FOR DELETE USING (public.is_super_admin());
+
+-- ================================================================
+-- FIX H: profiles_update — block pharmacy_id manipulation attack
+-- ================================================================
+-- A user with CLIENT ACCESS can call supabase.from('profiles')
+-- .update({pharmacy_id: 'target-uuid'}) and the old policy would
+-- allow it (only blocked role changes, not pharmacy_id changes).
+-- With a manipulated pharmacy_id, the assign-license Edge Function
+-- would treat them as a pharmacy admin for that hub.
+-- Fix: pharmacy_id can only be CLEARED or KEPT; never changed to a
+-- different non-null value through the client API.
+DROP POLICY IF EXISTS profiles_update ON public.profiles;
+CREATE POLICY profiles_update ON public.profiles FOR UPDATE
+  USING (auth.uid() = id)
+  WITH CHECK (
+    auth.uid() = id
+    AND role NOT IN ('SUPER_ADMIN', 'PHARMACY_ADMIN')
+    AND (
+      pharmacy_id IS NULL
+      OR pharmacy_id = (SELECT p.pharmacy_id FROM public.profiles p WHERE p.id = auth.uid())
+    )
+  );
+
+-- FIX I: assign-license Edge Function (deployed separately via
+-- supabase functions deploy assign-license).  The function now
+-- checks the caller's ROLE (PHARMACY_ADMIN or SUPER_ADMIN) AND
+-- verifies admin_id ownership via the pharmacies table — closing
+-- the pharmacy_id manipulation → privilege-escalation vector.
+-- No SQL change required; this is an Edge Function code change.

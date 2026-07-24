@@ -67,9 +67,39 @@ serve(async (req) => {
       .single()
 
     if (profileError || !adminProfile) throw new Error("PROFILO AMMINISTRATORE NON TROVATO")
-    
+
+    // ── Hard role check — pharmacy_id alone is NOT sufficient ────────────────
+    // A user can update their own pharmacy_id via the client API; accepting it
+    // as proof of admin privilege would allow any authenticated user to invoke
+    // pharmacy-admin actions on any hub.  We explicitly require PHARMACY_ADMIN
+    // or SUPER_ADMIN role, and for PHARMACY_ADMIN we also verify they are the
+    // registered admin_id of the target pharmacy (server-side source of truth).
+    const isSuper = adminProfile.role === 'SUPER_ADMIN';
+    const isPharmAdmin = adminProfile.role === 'PHARMACY_ADMIN';
+    if (!isSuper && !isPharmAdmin) {
+      return new Response(JSON.stringify({ error: "NON AUTORIZZATO: RUOLO NON VALIDO" }), {
+        status: 403, headers: { ...CORS, 'Content-Type': 'application/json' }
+      });
+    }
+
     const myPharmacyId = adminProfile.pharmacy_id
-    if (!myPharmacyId && adminProfile.role !== 'SUPER_ADMIN') throw new Error("NON AUTORIZZATO: FARMACIA MANCANTE")
+    if (!myPharmacyId && !isSuper) throw new Error("NON AUTORIZZATO: FARMACIA MANCANTE")
+
+    // For PHARMACY_ADMIN: cross-check that they are truly the admin_id of their pharmacy.
+    // This blocks the pharmacy_id-manipulation attack vector.
+    if (isPharmAdmin && myPharmacyId) {
+      const { data: phOwnership } = await supabaseClient
+        .from('pharmacies')
+        .select('id')
+        .eq('id', myPharmacyId)
+        .eq('admin_id', adminUser.id)
+        .maybeSingle();
+      if (!phOwnership) {
+        return new Response(JSON.stringify({ error: "NON AUTORIZZATO: NON SEI L'ADMIN DI QUESTA FARMACIA" }), {
+          status: 403, headers: { ...CORS, 'Content-Type': 'application/json' }
+        });
+      }
+    }
 
     if (action === 'assign-license') {
       if (!patientEmail) throw new Error("EMAIL PAZIENTE OBBLIGATORIA")

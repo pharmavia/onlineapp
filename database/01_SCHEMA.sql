@@ -546,6 +546,14 @@ CREATE POLICY profiles_update   ON public.profiles FOR UPDATE
   WITH CHECK (
     auth.uid() = id
     AND role NOT IN ('SUPER_ADMIN', 'PHARMACY_ADMIN')
+    -- Block pharmacy_id manipulation: users cannot change their hub affiliation
+    -- to an arbitrary pharmacy via the client API. They can only clear it (null)
+    -- or keep the existing value. Actual assignment is done server-side via the
+    -- hub-request flow and the assign-license Edge Function (service role).
+    AND (
+      pharmacy_id IS NULL
+      OR pharmacy_id = (SELECT p.pharmacy_id FROM public.profiles p WHERE p.id = auth.uid())
+    )
   );
 -- Pharmacy admins can update their own profile fields (name, phone, settings)
 -- but cannot escalate to SUPER_ADMIN.

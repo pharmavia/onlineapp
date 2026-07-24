@@ -353,7 +353,10 @@ const AdminDashboard: React.FC = () => {
     doc.save('pharmavia_network_report_'+fmt(now,'yyyyMMdd')+'.pdf');
   };
 
-  const handleAction = async () => {\n    setError(''); setSuccess('');\n    if (coordsInvalid) { setError("COORDINATE GPS NON VALIDE"); return; }\n    setIsLoading(true);
+  const handleAction = async () => {
+    setError(''); setSuccess('');
+    if (coordsInvalid) { setError("COORDINATE GPS NON VALIDE"); return; }
+    setIsLoading(true);
     try {
       if (editingPh) {
         if (form.isArchived !== editingPh.isArchived) {
